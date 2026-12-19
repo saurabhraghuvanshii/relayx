@@ -20,16 +20,20 @@ Three parts, one binary:
 - **Shared task state.** Agents record the plan, checkpoints, decisions, files
   that matter and dead ends through MCP tools while they work. Nothing depends
   on a last-minute summary from an agent that has already run out.
-- **Switch rule.** A limit message at the end of an agent's output, an agent
-  asking to be relieved, or a time budget passes the task to the next agent in
-  the chain.
+- **Switch rule.** The agent's quota reaching a threshold (90% by default),
+  a limit message at the end of its output, the agent asking to be relieved,
+  or a time budget passes the task to the next agent in the chain.
+- **Usage.** For Claude Code and Codex, baton reads how much of each usage
+  window is used through the CLI's own interface, without sending a prompt.
+  An agent already at its limit is skipped, a running one is stopped before
+  it fails, and when every agent is out baton says when each one resets.
 
 ```
 $ baton run "add a /health endpoint with a test"
 baton | starting claude on a new task
 ...
-baton | limit detected in claude's output: You've hit your usage limit.
-baton | claude hit a usage or rate limit. Passing the task to codex
+baton | claude reached 91% of its session limit (resets 17:00), asking it to stop
+baton | claude reached 91% of its session limit (resets 17:00). Passing the task to codex
 baton | starting codex with a brief of about 347 tokens
 ...
 baton | codex finished the task
@@ -85,7 +89,8 @@ baton run "your task"
 | `baton run --dry-run "task"` | Shows the command and prompt without starting anything |
 | `baton status` | Shows the goal, progress, handoffs and brief size |
 | `baton brief` | Prints what the next agent would be given |
-| `baton agents` | Shows the chain and which agents are installed |
+| `baton agents` | Shows the chain, which agents are installed, and their usage |
+| `baton usage [--json]` | Reads each agent's quota now. Costs no quota |
 | `baton reset --yes` | Forgets the current task |
 | `baton mcp` | Runs the MCP server. Agents start this themselves |
 
@@ -142,6 +147,21 @@ the new one: "call baton_brief and continue".
   weak one (such as `rate limit`) only when the agent also exited with an error.
 - `on_error` is `stop` or `handoff`: what to do when an agent fails for a
   reason that is not a limit.
+- `usage` (per agent, optional) controls the quota checks:
+
+  ```json
+  "usage": { "probe": "claude", "handoff_at": 90, "skip_at": 98, "poll_seconds": 120 }
+  ```
+
+  | Field | Default | Meaning |
+  |---|---|---|
+  | `probe` | from the command | `claude`, `codex` or `none` |
+  | `handoff_at` | 90 | Stop a running agent when its fullest window reaches this percentage. 0 turns it off |
+  | `skip_at` | 98 | Do not start an agent at or above this percentage |
+  | `poll_seconds` | 120 | How often usage is read during a run. At least 60 |
+
+  A usage read that fails never stops a run: baton falls back to reading the
+  agent's output for a limit message.
 
 The default `args` give agents permission to edit files in the project. Read
 them before your first run and tighten or loosen them to suit you.
@@ -158,9 +178,11 @@ them before your first run and tighten or loosen them to suit you.
 
 - **Interactive sessions.** `baton run` starts agents in their non-interactive
   mode. Driving interactive sessions through Agent Client Protocol is next.
-- **Read your remaining quota.** No agent CLI reports it in a common way, so the
-  switch happens when the limit is hit, not before. The time budget is the only
-  early switch.
+- **Read quota for Gemini CLI and Cursor.** Only Claude Code and Codex report
+  usage. For the others the switch happens when the limit is hit.
+- **Stop softly.** An agent over its threshold is interrupted like one over its
+  time budget. The next agent continues from the last checkpoint, so agents
+  should checkpoint as they go (the baton tools ask them to).
 - **Guarantee the patterns.** Limit detection reads the agent's own error text.
   If an agent changes its wording, add a pattern to the config.
 - **Cursor.** A `cursor` agent is defined but is the least tested of the four.

@@ -29,8 +29,8 @@
       log: [
         [0.2, "$ baton run \"add a /health endpoint with a test\"", ""],
         [0.6, "baton | starting claude on a new task", "dim"],
-        [4.2, "You've hit your usage limit.", "err"],
-        [4.5, "baton | limit detected in claude's output", "dim"],
+        [4.2, "baton | claude reached 91% of its session limit", "err"],
+        [4.5, "baton | asking claude to stop", "dim"],
         [4.9, "baton | passing the task to codex", "dim"],
         [5.9, "baton | starting codex with a brief of about 350 tokens", "dim"],
         [10.0, "You've hit your usage limit.", "err"],

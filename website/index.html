@@ -159,7 +159,7 @@
               <rect class="s-box" x="204" y="72" width="26" height="26" rx="2"/>
             </svg>
             <h3>Switch rule</h3>
-            <p>A limit message at the end of the output, an agent asking to be relieved, or a time budget passes the task to the next agent in your chain.</p>
+            <p>The agent's quota reaching 90%, a limit message at the end of its output, the agent asking to be relieved, or a time budget passes the task to the next agent in your chain. For Claude Code and Codex, baton reads the quota through the CLI's own interface, without sending a prompt.</p>
           </article>
         </div>
       </div>
@@ -182,7 +182,8 @@
 add a /health endpoint with a test
 
 <b>## Handoff</b>
-claude stopped: hit a usage or rate limit.
+claude stopped: reached 91% of its session limit (resets 17:00).
+Your quota: session 12% used, weekly 40% used.
 
 <b>## Where things stand</b>
 /health route added in main.go and compiles
@@ -267,7 +268,7 @@ Next: write main_test.go for /health
             <div class="cmd"><pre tabindex="0"><code>baton run "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
         </ol>
-        <p class="fine">Needs Go 1.22 or newer and at least one agent's command-line tool installed. <code>baton agents</code> shows which ones it can find.</p>
+        <p class="fine">Needs Go 1.22 or newer and at least one agent's command-line tool installed. <code>baton agents</code> shows which ones it can find and how much of each one's quota is used.</p>
       </div>
     </div>
   </section>
@@ -278,7 +279,8 @@ Next: write main_test.go for /health
       <div class="sec-body">
         <dl class="facts">
           <div><dt>Interactive sessions</dt><dd><code>baton run</code> starts agents in their non-interactive mode. Driving interactive sessions through Agent Client Protocol comes next.</dd></div>
-          <div><dt>Reading your remaining quota</dt><dd>No agent reports it in a common way, so the switch happens when a limit is hit. A time budget is the only early switch.</dd></div>
+          <div><dt>Quota for Gemini CLI and Cursor</dt><dd>Only Claude Code and Codex report their usage. For the others the switch happens when a limit is hit.</dd></div>
+          <div><dt>A soft stop</dt><dd>An agent over its threshold is interrupted. The next one continues from the last checkpoint, which agents write as they go.</dd></div>
           <div><dt>A guarantee on wording</dt><dd>Limit detection reads each agent's own error text. If an agent changes it, you add a pattern to the config.</dd></div>
         </dl>
       </div>

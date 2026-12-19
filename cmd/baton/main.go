@@ -12,8 +12,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"strings"
+	"time"
 
 	"github.com/saurabhraghuvanshii/baton/internal/config"
 	"github.com/saurabhraghuvanshii/baton/internal/mcp"
@@ -25,7 +25,7 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "0.1.0-dev"
 
-const usage = `baton passes a coding task from one agent to the next when the first
+const helpText = `baton passes a coding task from one agent to the next when the first
 runs out of quota, without the next one re-reading the project.
 
 Usage:
@@ -35,7 +35,8 @@ Usage:
   baton run                  continue the current task
   baton status               show the task state
   baton brief                print what the next agent would be given
-  baton agents               show the chain and which agents are installed
+  baton agents               show the chain, which agents are installed, and their usage
+  baton usage [--json]       read each agent's quota now (costs no quota)
   baton reset --yes          forget the current task
   baton mcp                  run the MCP server (agents start this themselves)
   baton version
@@ -52,7 +53,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(stdout, usage)
+		fmt.Fprint(stdout, helpText)
 		return 0
 	}
 	var err error
@@ -70,6 +71,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdBrief(stdout)
 	case "agents":
 		err = cmdAgents(stdout)
+	case "usage":
+		err = cmdUsage(rest, stdout)
 	case "reset":
 		err = cmdReset(rest, stdout)
 	case "mcp":
@@ -77,9 +80,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version", "--version", "-v":
 		fmt.Fprintln(stdout, "baton", version)
 	case "help", "--help", "-h":
-		fmt.Fprint(stdout, usage)
+		fmt.Fprint(stdout, helpText)
 	default:
-		fmt.Fprintf(stderr, "baton: unknown command %q\n\n%s", cmd, usage)
+		fmt.Fprintf(stderr, "baton: unknown command %q\n\n%s", cmd, helpText)
 		return 1
 	}
 	if err != nil {
@@ -204,7 +207,7 @@ func cmdRun(args []string, out io.Writer) (int, error) {
 }
 
 func cmdStatus(out io.Writer) error {
-	paths, _, err := open()
+	paths, cfg, err := open()
 	if err != nil {
 		return err
 	}
@@ -244,6 +247,12 @@ func cmdStatus(out io.Writer) error {
 		}
 		fmt.Fprintf(out, "Handoff:   %s -> %s, %s (%s)\n", h.From, to, h.Reason, h.At.Local().Format("Jan 2 15:04"))
 	}
+	now := time.Now()
+	for _, name := range cfg.Chain {
+		if snap, ok := st.Usage[name]; ok && snap.Available {
+			fmt.Fprintf(out, "Usage:     %s %s (read %s ago)\n", name, snap.Summary(now), now.Sub(snap.At).Round(time.Minute))
+		}
+	}
 	fmt.Fprintf(out, "Memory:    %d decisions, %d files, %d dead ends, %d notes\n",
 		len(st.Decisions), len(st.Files), len(st.Attempts), len(st.Notes))
 	fmt.Fprintf(out, "Brief:     about %d tokens (see `baton brief`)\n", state.EstimateTokens(state.Brief(st, state.DefaultBrief)))
@@ -271,20 +280,17 @@ func cmdAgents(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	inChain := map[string]bool{}
+	chain, others := agentNames(cfg)
+	got := readUsage(cfg, chain)
+	now := time.Now()
 	fmt.Fprintln(out, "Chain (the order agents take over):")
-	for i, name := range cfg.Chain {
-		inChain[name] = true
+	for i, name := range chain {
 		fmt.Fprintf(out, "  %d. %-8s %s\n", i+1, name, found(cfg.Agents[name].Command))
-	}
-	var others []string
-	for name := range cfg.Agents {
-		if !inChain[name] {
-			others = append(others, name)
+		if r := got[name]; r.Installed {
+			fmt.Fprintf(out, "     %-8s %s\n", "", r.line(now))
 		}
 	}
 	if len(others) > 0 {
-		sort.Strings(others)
 		fmt.Fprintln(out, "Defined but not in the chain:")
 		for _, name := range others {
 			fmt.Fprintf(out, "     %-8s %s\n", name, found(cfg.Agents[name].Command))

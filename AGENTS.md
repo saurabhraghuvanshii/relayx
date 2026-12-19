@@ -29,12 +29,14 @@ starts from a short brief instead of reading the project again.
 
 | Path | What is there |
 |---|---|
-| `cmd/baton/` | The CLI: `init`, `connect`, `run`, `status`, `brief`, `agents`, `reset`, `mcp` |
+| `cmd/baton/` | The CLI: `init`, `connect`, `run`, `status`, `brief`, `agents`, `usage`, `reset`, `mcp` |
 | `internal/project/` | Finds the project root and the files under `.baton/` |
 | `internal/config/` | `.baton/config.json`: the agent chain, how to start each agent, limit patterns |
 | `internal/state/` | The shared task state (`state.json`), its lock, and the brief renderer |
 | `internal/mcp/` | MCP server over stdio that exposes the state as tools |
 | `internal/supervisor/` | Starts agents, detects limits, records handoffs, builds prompts |
+| `internal/usage/` | Reads each agent's quota through its own CLI (Claude `get_usage`, `codex app-server`) |
+| `internal/proc/` | Process groups: start, interrupt and kill an agent with its helpers |
 | `website/` | Static site for GitHub Pages. Plain HTML, CSS and JS, no build step |
 | `.github/workflows/` | `ci.yml` runs the tests, `pages.yml` deploys `website/` |
 
@@ -45,9 +47,9 @@ starts from a short brief instead of reading the project again.
 - **Shared state** (`internal/state`, `internal/mcp`): goal, plan, checkpoint,
   decisions, files that matter, dead ends. Agents write it through MCP tools
   while they work, so nothing depends on a last-minute summary.
-- **Switch rule** (`internal/supervisor/detect.go` and `classify`): a limit
-  message at the end of the output, an agent's own `baton_handoff` call, or a
-  time budget.
+- **Switch rule** (`internal/supervisor/detect.go` and `classify`): quota over
+  `handoff_at` (read by `internal/usage`), a limit message at the end of the
+  output, an agent's own `baton_handoff` call, or a time budget.
 
 ## Commands
 

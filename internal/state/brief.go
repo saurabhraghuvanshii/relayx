@@ -3,6 +3,8 @@ package state
 import (
 	"fmt"
 	"strings"
+
+	"github.com/saurabhraghuvanshii/baton/internal/usage"
 )
 
 // BriefOptions cap how much of each list goes into a brief. The newest entries
@@ -46,6 +48,9 @@ func Brief(s *State, o BriefOptions) string {
 			fmt.Fprintf(&b, " This task has changed hands %d times.", n)
 		}
 		b.WriteString("\n")
+		if line := quotaLine(s); line != "" {
+			b.WriteString(line + "\n")
+		}
 	}
 
 	if c := s.Checkpoint; c != nil {
@@ -118,6 +123,24 @@ func Brief(s *State, o BriefOptions) string {
 		}
 	}
 	return b.String()
+}
+
+// quotaLine is one line on the incoming agent's own quota, from its latest
+// reading, or "" when there is none worth its tokens.
+func quotaLine(s *State) string {
+	snap, ok := s.Usage[s.Active]
+	if s.Active == "" || !ok || !snap.Available || len(snap.Windows) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, w := range snap.Windows {
+		p := w.Name + " " + usage.Percent(w.UsedPercent) + " used"
+		if !w.ResetsAt.IsZero() {
+			p += " (resets " + w.ResetsAt.Local().Format("Jan 2 15:04 MST") + ")"
+		}
+		parts = append(parts, p)
+	}
+	return "Your quota: " + strings.Join(parts, ", ") + "."
 }
 
 // EstimateTokens is a rough size for a piece of text: about four characters

@@ -14,12 +14,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/saurabhraghuvanshii/baton/internal/config"
+	"github.com/saurabhraghuvanshii/baton/internal/proc"
 	"github.com/saurabhraghuvanshii/baton/internal/project"
 	"github.com/saurabhraghuvanshii/baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/usage"
 )
 
 // Options are the choices a person makes for one `baton run`.
@@ -45,8 +49,18 @@ type Supervisor struct {
 	Out   io.Writer
 	// LookPath finds an agent's executable; tests replace it.
 	LookPath func(string) (string, error)
-	// minute is the unit of max_minutes; tests shorten it.
-	minute time.Duration
+	// Probes overrides the usage probe per agent name; tests set it. Agents
+	// not listed get the probe their config names.
+	Probes map[string]usage.Probe
+	// minute is the unit of max_minutes and second of poll_seconds; tests
+	// shorten them.
+	minute, second time.Duration
+	// dryRun keeps usage readings out of the state.
+	dryRun bool
+	// outMu keeps baton's lines and the agent's output from interleaving.
+	outMu sync.Mutex
+	// midLine is true when the agent's output so far does not end in a newline.
+	midLine bool
 }
 
 // New returns a supervisor that prints to out.
@@ -58,11 +72,30 @@ func New(paths project.Paths, cfg config.Config, out io.Writer) *Supervisor {
 		Out:      out,
 		LookPath: exec.LookPath,
 		minute:   time.Minute,
+		second:   time.Second,
 	}
 }
 
 func (s *Supervisor) say(format string, args ...any) {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	if s.midLine {
+		fmt.Fprintln(s.Out)
+		s.midLine = false
+	}
 	fmt.Fprintf(s.Out, "baton | "+format+"\n", args...)
+}
+
+// terminal is s.Out behind the same lock as say.
+type terminal struct{ s *Supervisor }
+
+func (t terminal) Write(p []byte) (int, error) {
+	t.s.outMu.Lock()
+	defer t.s.outMu.Unlock()
+	if len(p) > 0 {
+		t.s.midLine = p[len(p)-1] != '\n'
+	}
+	return t.s.Out.Write(p)
 }
 
 // Run works on the task until an agent finishes it, the chain runs out, or ctx
@@ -72,6 +105,7 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	s.dryRun = o.DryRun
 	task := strings.TrimSpace(o.Task)
 	unfinished := st.Goal != "" && st.Status != state.StatusDone
 
@@ -93,9 +127,10 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	idx := s.nextAvailable(start)
+	idx := s.nextAvailable(ctx, start)
 	if idx < 0 {
-		return Outcome{}, fmt.Errorf("none of the agents in the chain (%s) is installed: run `baton agents` to see what was looked for", strings.Join(s.Cfg.Chain[start:], ", "))
+		s.reportResets(ctx)
+		return Outcome{}, fmt.Errorf("no agent in the chain (%s) can start now: each is missing or at its limit. Run `baton agents` to see why", strings.Join(s.Cfg.Chain[start:], ", "))
 	}
 
 	if fresh {
@@ -122,8 +157,9 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 	if fresh {
 		goal, session := st.Goal, st.Session
 		if _, err := s.Store.Update(func(cur *state.State) error {
+			kept := cur.Usage
 			*cur = *state.New()
-			cur.Goal, cur.Session = goal, session
+			cur.Goal, cur.Session, cur.Usage = goal, session, kept
 			return nil
 		}); err != nil {
 			return Outcome{}, err
@@ -171,7 +207,7 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 			}
 		}
 
-		next := s.nextAvailable(idx + 1)
+		next := s.nextAvailable(ctx, idx+1)
 		h := state.Handoff{
 			From:    name,
 			Reason:  reason,
@@ -191,6 +227,7 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 		}
 		if next < 0 {
 			s.say("%s %s, and no agent is left in the chain", name, reason)
+			s.reportResets(ctx)
 			s.say("the task state is saved. Run `baton run` once a limit has reset")
 			return s.finish(out, state.StatusExhausted, errors.New("every agent in the chain is out of quota or unavailable"))
 		}
@@ -250,16 +287,151 @@ func (s *Supervisor) startIndex(st *state.State, from string, fresh bool) (int, 
 }
 
 // nextAvailable returns the first chain position at or after from whose
-// command is installed, or -1.
-func (s *Supervisor) nextAvailable(from int) int {
+// command is installed and whose quota is not used up, or -1. A usage reading
+// that fails never skips an agent.
+func (s *Supervisor) nextAvailable(ctx context.Context, from int) int {
 	for i := from; i < len(s.Cfg.Chain); i++ {
 		name := s.Cfg.Chain[i]
-		if _, err := s.LookPath(s.Cfg.Agents[name].Command); err == nil {
-			return i
+		agent := s.Cfg.Agents[name]
+		if _, err := s.LookPath(agent.Command); err != nil {
+			s.say("%s is not installed (looked for %q), skipping it", name, agent.Command)
+			continue
 		}
-		s.say("%s is not installed (looked for %q), skipping it", name, s.Cfg.Agents[name].Command)
+		if snap, ok := s.readUsage(ctx, name); ok {
+			if u := agent.UsageSettings(); snap.Blocked || snap.WorstPercent() >= u.SkipAt {
+				s.say("%s is at its limit: %s. Skipping it", name, snap.Summary(time.Now()))
+				continue
+			}
+		}
+		return i
 	}
 	return -1
+}
+
+// probeFor returns the usage probe for an agent, or nil when it has none.
+func (s *Supervisor) probeFor(name string) usage.Probe {
+	if p, ok := s.Probes[name]; ok {
+		return p
+	}
+	return ProbeFor(name, s.Cfg.Agents[name])
+}
+
+// ProbeFor returns the usage probe an agent's config asks for, or nil when it
+// has none.
+func ProbeFor(name string, agent config.Agent) usage.Probe {
+	kind := agent.UsageSettings().Probe
+	if kind == "" {
+		kind = usage.DefaultKind(agent.Command)
+	}
+	if kind == usage.KindNone {
+		return nil
+	}
+	var env []string
+	for k, v := range agent.Env {
+		env = append(env, k+"="+v)
+	}
+	return usage.New(kind, name, agent.Command, env)
+}
+
+// readUsage reads an agent's quota and stores it in the state. ok is false
+// when the agent has no probe, the read failed, or the login reports nothing.
+func (s *Supervisor) readUsage(ctx context.Context, name string) (usage.Snapshot, bool) {
+	snap, ok, err := s.fetchUsage(ctx, name)
+	if err != nil && ctx.Err() == nil {
+		s.say("could not read %s's usage (%v), carrying on without it", name, err)
+	}
+	return snap, ok
+}
+
+// fetchUsage is readUsage without the printing, for use off the main goroutine.
+func (s *Supervisor) fetchUsage(ctx context.Context, name string) (usage.Snapshot, bool, error) {
+	p := s.probeFor(name)
+	if p == nil {
+		return usage.Snapshot{}, false, nil
+	}
+	snap, err := p.Read(ctx)
+	if err != nil {
+		return usage.Snapshot{}, false, err
+	}
+	snap.Agent = name
+	if snap.At.IsZero() {
+		snap.At = time.Now()
+	}
+	if !s.dryRun {
+		s.Store.Update(func(cur *state.State) error {
+			cur.SetUsage(snap)
+			return nil
+		})
+	}
+	return snap, snap.Available, nil
+}
+
+// overLimit says whether a reading means "stop now", and why in plain words.
+func overLimit(snap usage.Snapshot, at float64) (bool, string) {
+	if !snap.Available {
+		return false, ""
+	}
+	if snap.Blocked {
+		why := "was blocked by its provider"
+		if t := snap.ResetsAt(0); !t.IsZero() {
+			why += " (resets " + usage.When(t, time.Now()) + ")"
+		}
+		return true, why
+	}
+	w, ok := snap.Worst()
+	if !ok || at <= 0 || w.UsedPercent < at {
+		return false, ""
+	}
+	why := fmt.Sprintf("reached %s of its %s limit", usage.Percent(w.UsedPercent), w.Name)
+	if !w.ResetsAt.IsZero() {
+		why += " (resets " + usage.When(w.ResetsAt, time.Now()) + ")"
+	}
+	return true, why
+}
+
+// reportResets reads every agent in the chain and says when each can work
+// again, soonest first.
+func (s *Supervisor) reportResets(ctx context.Context) {
+	type reset struct {
+		name string
+		at   time.Time
+	}
+	var known []reset
+	var unknown []string
+	for _, name := range s.Cfg.Chain {
+		snap, ok := s.readUsage(ctx, name)
+		if !ok {
+			unknown = append(unknown, name)
+			continue
+		}
+		u := s.Cfg.Agents[name].UsageSettings()
+		at := u.HandoffAt
+		if at <= 0 || u.SkipAt < at {
+			at = u.SkipAt
+		}
+		t := snap.ResetsAt(at)
+		if t.IsZero() {
+			if w, ok := snap.Worst(); ok {
+				t = w.ResetsAt
+			}
+		}
+		if t.IsZero() {
+			unknown = append(unknown, name)
+			continue
+		}
+		known = append(known, reset{name, t})
+	}
+	sort.Slice(known, func(i, j int) bool { return known[i].at.Before(known[j].at) })
+	now := time.Now()
+	for _, r := range known {
+		s.say("  %s resets %s", r.name, usage.When(r.at, now))
+	}
+	if len(unknown) > 0 {
+		s.say("  reset time not reported for: %s", strings.Join(unknown, ", "))
+	}
+	if len(known) > 0 {
+		s.say("the first back is %s, at %s", known[0].name, usage.When(known[0].at, now))
+	}
 }
 
 type runResult struct {
@@ -267,6 +439,7 @@ type runResult struct {
 	startErr   error
 	tail       []string
 	overBudget bool
+	overUsage  string // why the agent was stopped for its quota, or ""
 	duration   time.Duration
 }
 
@@ -300,11 +473,11 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	if logFile != nil {
 		logSink = logFile
 	}
-	cap := newCapture(s.Cfg.TailLines, s.Out, logSink)
+	cap := newCapture(s.Cfg.TailLines, terminal{s}, logSink)
 	cmd.Stdout, cmd.Stderr = cap, cap
 	// Helpers the agent started may keep its output open after it exits.
 	cmd.WaitDelay = 5 * time.Second
-	isolate(cmd)
+	proc.Isolate(cmd)
 
 	began := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -320,17 +493,58 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 		budget = t.C
 	}
 
+	// Read the quota now and then; a read runs aside so it never holds up
+	// the agent's own ending.
+	u := agent.UsageSettings()
+	var tick <-chan time.Time
+	if u.HandoffAt > 0 && s.probeFor(name) != nil {
+		t := time.NewTicker(time.Duration(u.PollSeconds) * s.second)
+		defer t.Stop()
+		tick = t.C
+	}
+	type reading struct {
+		snap usage.Snapshot
+		err  error
+	}
+	polled := make(chan reading, 1)
+	polling := false
+
 	res := runResult{}
 	var waitErr error
-	select {
-	case waitErr = <-done:
-	case <-budget:
-		res.overBudget = true
-		s.say("%s reached its time budget of %d minutes, asking it to stop", name, agent.MaxMinutes)
-		waitErr = s.stop(cmd, done)
-	case <-ctx.Done():
-		s.say("interrupt received, asking %s to stop", name)
-		waitErr = s.stop(cmd, done)
+wait:
+	for {
+		select {
+		case waitErr = <-done:
+			break wait
+		case <-budget:
+			res.overBudget = true
+			s.say("%s reached its time budget of %d minutes, asking it to stop", name, agent.MaxMinutes)
+			waitErr = s.stop(cmd, done)
+			break wait
+		case <-ctx.Done():
+			s.say("interrupt received, asking %s to stop", name)
+			waitErr = s.stop(cmd, done)
+			break wait
+		case <-tick:
+			if !polling {
+				polling = true
+				go func() {
+					snap, _, err := s.fetchUsage(ctx, name)
+					polled <- reading{snap, err}
+				}()
+			}
+		case r := <-polled:
+			polling = false
+			if r.err != nil && ctx.Err() == nil {
+				s.say("could not read %s's usage (%v), carrying on without it", name, r.err)
+			}
+			if over, why := overLimit(r.snap, u.HandoffAt); over {
+				res.overUsage = why
+				s.say("%s %s, asking it to stop", name, why)
+				waitErr = s.stop(cmd, done)
+				break wait
+			}
+		}
 	}
 	res.duration = time.Since(began)
 	res.tail = cap.Tail()
@@ -340,7 +554,7 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 
 // stop interrupts the agent, gives it the grace period, then kills it.
 func (s *Supervisor) stop(cmd *exec.Cmd, done <-chan error) error {
-	interrupt(cmd)
+	proc.Interrupt(cmd)
 	grace := time.Duration(s.Cfg.GraceSeconds) * time.Second
 	if grace <= 0 {
 		grace = time.Second
@@ -349,7 +563,7 @@ func (s *Supervisor) stop(cmd *exec.Cmd, done <-chan error) error {
 	case err := <-done:
 		return err
 	case <-time.After(grace):
-		kill(cmd)
+		proc.Kill(cmd)
 		return <-done
 	}
 }
@@ -390,6 +604,9 @@ func (s *Supervisor) classify(ctx context.Context, name string, agent config.Age
 	}
 	if st, err := s.Store.Load(); err == nil && st.HandoffRequest != nil {
 		return endHandoff, "asked to hand off (" + st.HandoffRequest.Reason + ")"
+	}
+	if res.overUsage != "" {
+		return endHandoff, res.overUsage
 	}
 	if res.overBudget {
 		return endHandoff, fmt.Sprintf("reached its time budget of %d minutes", agent.MaxMinutes)

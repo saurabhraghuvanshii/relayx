@@ -29,6 +29,60 @@ type Agent struct {
 	// LimitPatterns are extra regular expressions, checked like StrongLimit.
 	LimitPatterns []string          `json:"limit_patterns,omitempty"`
 	Env           map[string]string `json:"env,omitempty"`
+	// Usage says how to read the agent's quota and when to act on it.
+	Usage *Usage `json:"usage,omitempty"`
+}
+
+// Usage is the per-agent "usage" block. Every field is optional.
+type Usage struct {
+	// Probe is "claude", "codex" or "none". Empty picks one from the command.
+	Probe string `json:"probe,omitempty"`
+	// HandoffAt stops a running agent when its fullest window reaches this
+	// percentage. 0 turns the early switch off.
+	HandoffAt *float64 `json:"handoff_at,omitempty"`
+	// SkipAt keeps an agent from starting when its fullest window is at or
+	// above this percentage.
+	SkipAt *float64 `json:"skip_at,omitempty"`
+	// PollSeconds is how often usage is read while the agent works.
+	PollSeconds int `json:"poll_seconds,omitempty"`
+}
+
+// Usage defaults.
+const (
+	DefaultHandoffAt   = 90.0
+	DefaultSkipAt      = 98.0
+	DefaultPollSeconds = 120
+	MinPollSeconds     = 60
+)
+
+// UsageSettings are an agent's usage settings with the defaults filled in.
+type UsageSettings struct {
+	Probe       string // "claude", "codex", "none" or "" (pick from the command)
+	HandoffAt   float64
+	SkipAt      float64
+	PollSeconds int
+}
+
+// UsageSettings returns the agent's usage block with defaults applied.
+func (a Agent) UsageSettings() UsageSettings {
+	u := UsageSettings{HandoffAt: DefaultHandoffAt, SkipAt: DefaultSkipAt, PollSeconds: DefaultPollSeconds}
+	if a.Usage == nil {
+		return u
+	}
+	u.Probe = a.Usage.Probe
+	if a.Usage.HandoffAt != nil {
+		u.HandoffAt = *a.Usage.HandoffAt
+	}
+	if a.Usage.SkipAt != nil {
+		u.SkipAt = *a.Usage.SkipAt
+	}
+	if a.Usage.PollSeconds > 0 {
+		u.PollSeconds = a.Usage.PollSeconds
+	}
+	if u.PollSeconds < MinPollSeconds {
+		u.PollSeconds = MinPollSeconds
+	}
+	return u
 }
 
 // Config is the content of .baton/config.json.
@@ -151,6 +205,9 @@ func (c Config) Validate() error {
 		if _, err := Compile(a.LimitPatterns); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)
 		}
+		if err := a.validateUsage(); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
+		}
 	}
 	if _, err := Compile(c.StrongLimit); err != nil {
 		return err
@@ -177,4 +234,20 @@ func Compile(patterns []string) ([]*regexp.Regexp, error) {
 		out = append(out, re)
 	}
 	return out, nil
+}
+
+func (a Agent) validateUsage() error {
+	if a.Usage == nil {
+		return nil
+	}
+	switch a.Usage.Probe {
+	case "", "claude", "codex", "none":
+	default:
+		return fmt.Errorf("usage.probe must be \"claude\", \"codex\" or \"none\", not %q", a.Usage.Probe)
+	}
+	u := a.UsageSettings()
+	if u.HandoffAt < 0 || u.SkipAt > 100 || (u.HandoffAt > 0 && u.HandoffAt > u.SkipAt) {
+		return fmt.Errorf("usage needs 0 <= handoff_at <= skip_at <= 100 (got handoff_at %g, skip_at %g)", u.HandoffAt, u.SkipAt)
+	}
+	return nil
 }

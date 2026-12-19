@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/saurabhraghuvanshii/baton/internal/usage"
 )
 
 // Step statuses.
@@ -108,7 +110,17 @@ type State struct {
 	Notes          []Note      `json:"notes,omitempty"`
 	Handoffs       []Handoff   `json:"handoffs,omitempty"`
 	HandoffRequest *Request    `json:"handoff_request,omitempty"`
-	UpdatedAt      time.Time   `json:"updated_at"`
+	// Usage is the latest quota reading per agent. It outlives the task.
+	Usage     map[string]usage.Snapshot `json:"usage,omitempty"`
+	UpdatedAt time.Time                 `json:"updated_at"`
+}
+
+// SetUsage stores an agent's latest quota reading.
+func (s *State) SetUsage(snap usage.Snapshot) {
+	if s.Usage == nil {
+		s.Usage = map[string]usage.Snapshot{}
+	}
+	s.Usage[snap.Agent] = snap
 }
 
 // New returns an empty state.

@@ -45,6 +45,8 @@ func TestValidateNamesTheProblem(t *testing.T) {
 		"on_error must be":     func(c *Config) { c.OnError = "retry" },
 		"prompt_via must be":   func(c *Config) { a := c.Agents["claude"]; a.PromptVia = "file"; c.Agents["claude"] = a },
 		`"claude" has no comm`: func(c *Config) { a := c.Agents["claude"]; a.Command = ""; c.Agents["claude"] = a },
+		"usage.probe must be":  func(c *Config) { a := c.Agents["claude"]; a.Usage = &Usage{Probe: "x"}; c.Agents["claude"] = a },
+		"handoff_at <= skip":   func(c *Config) { a := c.Agents["claude"]; a.Usage = &Usage{HandoffAt: num(99)}; c.Agents["claude"] = a },
 	}
 	for want, breakIt := range cases {
 		cfg := Default()
@@ -53,5 +55,18 @@ func TestValidateNamesTheProblem(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want an error containing %q, got %v", want, err)
 		}
+	}
+}
+
+func num(f float64) *float64 { return &f }
+
+func TestUsageSettingsDefaults(t *testing.T) {
+	u := Agent{}.UsageSettings()
+	if u.HandoffAt != 90 || u.SkipAt != 98 || u.PollSeconds != 120 || u.Probe != "" {
+		t.Fatalf("defaults = %+v", u)
+	}
+	u = Agent{Usage: &Usage{Probe: "none", HandoffAt: num(0), PollSeconds: 5}}.UsageSettings()
+	if u.HandoffAt != 0 || u.SkipAt != 98 || u.PollSeconds != MinPollSeconds || u.Probe != "none" {
+		t.Fatalf("explicit = %+v", u)
 	}
 }

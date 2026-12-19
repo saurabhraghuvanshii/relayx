@@ -3,16 +3,19 @@ package supervisor
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/saurabhraghuvanshii/baton/internal/config"
 	"github.com/saurabhraghuvanshii/baton/internal/project"
 	"github.com/saurabhraghuvanshii/baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/usage"
 )
 
 // The test binary doubles as a fake coding agent: when BATON_TEST_AGENT is
@@ -226,7 +229,7 @@ func TestMissingAgentsAreSkipped(t *testing.T) {
 	}
 
 	f = setup(t, "missing")
-	if _, err := f.sup.Run(context.Background(), Options{Task: "t"}); err == nil || !strings.Contains(err.Error(), "is installed") {
+	if _, err := f.sup.Run(context.Background(), Options{Task: "t"}); err == nil || !strings.Contains(err.Error(), "can start now") {
 		t.Errorf("want a clear error when nothing is installed, got %v", err)
 	}
 }
@@ -328,5 +331,125 @@ func TestPromptCanGoToStdin(t *testing.T) {
 	argv, viaStdin := buildArgs(config.Agent{Args: []string{"exec", config.PromptPlaceholder, "--file", config.PromptFilePlaceholder}, PromptVia: "stdin"}, "hello", "/tmp/p.md")
 	if !viaStdin || strings.Join(argv, " ") != "exec --file /tmp/p.md" {
 		t.Errorf("argv = %v, stdin = %v", argv, viaStdin)
+	}
+}
+
+// fakeProbe returns its readings in turn and then repeats the last one.
+type fakeProbe struct {
+	mu    sync.Mutex
+	reads []float64 // used percent per read; < 0 means the read fails
+	block bool
+	n     int
+}
+
+func (p *fakeProbe) Read(ctx context.Context) (usage.Snapshot, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	pct := p.reads[min(p.n, len(p.reads)-1)]
+	p.n++
+	if pct < 0 {
+		return usage.Snapshot{}, errors.New("probe broke")
+	}
+	return usage.Snapshot{Available: true, Blocked: p.block, At: time.Now(), Windows: []usage.Window{
+		{Name: "session", UsedPercent: pct, ResetsAt: time.Now().Add(time.Duration(pct) * time.Minute)},
+	}}, nil
+}
+
+func (p *fakeProbe) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.n
+}
+
+func TestAgentAtItsLimitIsSkipped(t *testing.T) {
+	f := setup(t, "ok", "ok")
+	f.sup.Probes = map[string]usage.Probe{"a1": &fakeProbe{reads: []float64{99}}, "a2": &fakeProbe{reads: []float64{10}}}
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Agent != "a2" || res.Handoffs != 0 {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	if !strings.Contains(f.out.String(), "a1 is at its limit: session 99%") {
+		t.Errorf("want the skip explained\n%s", f.out)
+	}
+	if st := f.state(); st.Usage["a1"].WorstPercent() != 99 || st.Usage["a2"].WorstPercent() != 10 {
+		t.Errorf("usage not stored: %+v", st.Usage)
+	}
+}
+
+func TestBlockedAgentIsSkippedWhateverItsPercent(t *testing.T) {
+	f := setup(t, "ok", "ok")
+	f.sup.Probes = map[string]usage.Probe{"a1": &fakeProbe{reads: []float64{40}, block: true}}
+	if res, err := f.sup.Run(context.Background(), Options{Task: "t"}); err != nil || res.Agent != "a2" {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+}
+
+func TestRisingUsageStopsTheAgentAndHandsOff(t *testing.T) {
+	f := setup(t, "sleep", "ok")
+	f.sup.second = 5 * time.Millisecond // poll every 600ms
+	a1 := &fakeProbe{reads: []float64{50, 60, 95}}
+	f.sup.Probes = map[string]usage.Probe{"a1": a1, "a2": &fakeProbe{reads: []float64{30}}}
+	began := time.Now()
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Agent != "a2" || res.Handoffs != 1 {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	if time.Since(began) > 15*time.Second {
+		t.Errorf("the sleeping agent was not stopped early: %v", time.Since(began))
+	}
+	st := f.state()
+	if !strings.Contains(st.Handoffs[0].Reason, "reached 95% of its session limit") {
+		t.Errorf("reason = %q", st.Handoffs[0].Reason)
+	}
+	brief := f.prompt("a2")
+	for _, want := range []string{"reached 95% of its session limit", "Your quota: session 30% used"} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("a2's prompt is missing %q:\n%s", want, brief)
+		}
+	}
+}
+
+func TestFailingProbeChangesNothing(t *testing.T) {
+	f := setup(t, "limit", "ok")
+	f.sup.second = time.Millisecond
+	f.sup.Probes = map[string]usage.Probe{"a1": &fakeProbe{reads: []float64{-1}}, "a2": &fakeProbe{reads: []float64{-1}}}
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Agent != "a2" || res.Handoffs != 1 {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	if !strings.Contains(f.out.String(), "could not read a1's usage") {
+		t.Errorf("want one line about the failed read\n%s", f.out)
+	}
+	if len(f.state().Usage) != 0 {
+		t.Errorf("a failed read must store nothing: %+v", f.state().Usage)
+	}
+}
+
+func TestExhaustedChainSaysWhenEachAgentResets(t *testing.T) {
+	f := setup(t, "limit", "limit")
+	// a1 resets in 80 minutes, a2 in 50: a2 is first back.
+	f.sup.Probes = map[string]usage.Probe{"a1": &fakeProbe{reads: []float64{70, 80}}, "a2": &fakeProbe{reads: []float64{40, 50}}}
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err == nil || res.Status != state.StatusExhausted {
+		t.Fatalf("outcome = %+v, err = %v", res, err)
+	}
+	out := f.out.String()
+	if !strings.Contains(out, "a2 resets") || !strings.Contains(out, "the first back is a2") {
+		t.Errorf("want reset times, soonest first\n%s", out)
+	}
+	if strings.Index(out, "a2 resets") > strings.Index(out, "a1 resets") {
+		t.Errorf("a2 should be listed before a1\n%s", out)
+	}
+}
+
+func TestDryRunStoresNoUsage(t *testing.T) {
+	f := setup(t, "ok")
+	p := &fakeProbe{reads: []float64{20}}
+	f.sup.Probes = map[string]usage.Probe{"a1": p}
+	if _, err := f.sup.Run(context.Background(), Options{Task: "t", DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	if p.count() != 1 || len(f.state().Usage) != 0 {
+		t.Errorf("reads = %d, stored = %+v", p.count(), f.state().Usage)
 	}
 }
