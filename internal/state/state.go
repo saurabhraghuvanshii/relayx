@@ -241,8 +241,13 @@ func (st *Store) lock() (func(), error) {
 			f.Close()
 			return func() { os.Remove(path) }, nil
 		}
-		if !errors.Is(err, os.ErrExist) {
+		// On Windows, creating a file that another process is deleting fails
+		// with "Access is denied" for a moment. Treat it as a held lock.
+		if !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrPermission) {
 			return nil, err
+		}
+		if errors.Is(err, os.ErrPermission) && time.Now().After(deadline) {
+			return nil, fmt.Errorf("cannot create lock file %s: %w; check the folder's permissions", path, err)
 		}
 		if info, statErr := os.Stat(path); statErr == nil && time.Since(info.ModTime()) > lockStale {
 			os.Remove(path)
