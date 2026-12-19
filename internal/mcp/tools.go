@@ -212,9 +212,15 @@ var tools = []tool{
 	{
 		name:        "baton_note",
 		description: "Save a fact about the project the next agent would otherwise have to rediscover (a command, a convention, a gotcha).",
-		schema:      object([]string{"text"}, map[string]any{"text": str("The fact, in one or two sentences.")}),
+		schema: object([]string{"text"}, map[string]any{
+			"text": str("The fact, in one or two sentences."),
+			"keep": map[string]any{"type": "boolean", "description": "True if it holds for future tasks too."},
+		}),
 		run: func(s *Server, args json.RawMessage) (string, error) {
-			var a struct{ Text string }
+			var a struct {
+				Text string
+				Keep bool
+			}
 			if err := decode(args, &a); err != nil {
 				return "", err
 			}
@@ -222,7 +228,12 @@ var tools = []tool{
 				return "", err
 			}
 			return s.update(func(st *state.State) error {
-				st.Notes = append(st.Notes, state.Note{Text: strings.TrimSpace(a.Text), By: s.agent(), At: s.Store.Now().UTC()})
+				n := state.Note{Text: strings.TrimSpace(a.Text), By: s.agent(), At: s.Store.Now().UTC()}
+				if a.Keep {
+					st.Remember(n)
+				} else {
+					st.Notes = append(st.Notes, n)
+				}
 				return nil
 			})
 		},

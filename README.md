@@ -91,13 +91,17 @@ baton run "your task"
 | `baton run "task"` | Works on a task, switching agents on a limit |
 | `baton run` | Continues the current task |
 | `baton run --dry-run "task"` | Shows the command and prompt without starting anything |
+| `baton run -i "task"` | Works on a task as a conversation: you reply between turns, and at a limit the next agent picks it up |
 | `baton status` | Shows the goal, progress, handoffs and brief size |
 | `baton brief` | Prints what the next agent would be given |
 | `baton agents` | Shows the chain, which agents are installed, and their usage |
 | `baton usage` (or `baton --usage`) | Shows each agent's quota as bars, with reset times. Costs no quota |
 | `baton usage --watch [--every 60]` | Keeps the usage screen open and refreshes it |
 | `baton usage --json` | The same readings as JSON, for scripts and editors |
-| `baton reset --yes` | Forgets the current task |
+| `baton memory` | Lists the facts baton keeps across tasks |
+| `baton memory add "fact"` | Adds a fact every future agent sees in its brief |
+| `baton memory forget <n>` | Drops fact number `n` |
+| `baton reset --yes` | Forgets the current task. Project memory and usage readings stay |
 | `baton mcp` | Runs the MCP server. Agents start this themselves |
 
 `baton run` exits with 0 when the task is finished, 2 when every agent in the
@@ -121,6 +125,32 @@ baton usage  Dec 19 16:07
 The `┊` mark is where baton hands the task on. Bars are green, then yellow
 from 75%, then red at the handoff point. Set `NO_COLOR=1` to turn colour off.
 
+### Talking to the agent
+
+```bash
+baton run -i "add a login page"
+```
+
+After each turn baton waits for you:
+
+```
+baton | claude is waiting for you. Type a message; /switch passes the work to the next agent, /done ends.
+you > use the existing session table, not a new one
+```
+
+Your messages go to the agent and into the task state, so if the agent runs
+out of quota mid-conversation, the next one gets them in its brief and carries
+on. `/switch` hands over yourself (after a checkpoint), `/done` or Ctrl+D ends
+the run. This needs agents with a `protocol` (Claude Code and Codex have one by
+default); an agent without one works on the task without your messages.
+
+### Remembering across tasks
+
+Facts that outlive one task, such as "the tests need Docker running", go into
+the project memory. Add them with `baton memory add`, or an agent saves one with
+`baton_note` and `keep: true`. Every brief lists them, and neither a new task
+nor `baton reset` clears them.
+
 ### Using it by hand
 
 You do not need `baton run`. If you prefer to work in each agent's own
@@ -140,7 +170,7 @@ the new one: "call baton_brief and continue".
 | `baton_decide` | Record a decision so the next agent does not reopen it |
 | `baton_touch` | Note a file that matters and why |
 | `baton_fail` | Record an approach that did not work |
-| `baton_note` | Save a project fact the next agent would have to rediscover |
+| `baton_note` | Save a project fact the next agent would have to rediscover; `keep: true` keeps it for future tasks |
 | `baton_handoff` | Ask to be replaced by the next agent |
 | `baton_map` | Get the repository layout in a few lines instead of listing the tree |
 
@@ -156,7 +186,7 @@ the new one: "call baton_brief and continue".
       "command": "claude",
       "args": ["-p", "{{prompt}}", "--permission-mode", "acceptEdits", "--allowedTools", "mcp__baton",
                "--mcp-config", "{\"mcpServers\":{\"baton\":{\"command\":\"{{baton}}\",\"args\":[\"mcp\"]}}}"],
-      "stream_json": true,
+      "protocol": "stream-json",
       "max_minutes": 0
     }
   },
@@ -172,13 +202,25 @@ the new one: "call baton_brief and continue".
   file that holds it, and `{{baton}}` by the full path of baton itself (so
   agents can start the baton MCP server even when baton is not on `PATH`).
   Set `"prompt_via": "stdin"` to pipe the prompt instead.
-- `stream_json` (Claude Code only, on by default) talks to the agent over its
-  two-way `stream-json` channel. baton shows its replies and tool calls, sees
-  its usage after every reply, and stops it softly: it interrupts the turn,
-  asks for a checkpoint, and waits up to 90 seconds for it before ending.
+- `protocol` talks to the agent over a two-way channel instead of handing it
+  one prompt: `stream-json` for Claude Code, `app-server` for Codex (both on by
+  default), `acp` (Agent Client Protocol) for Gemini CLI and other agents that
+  speak it. baton shows the agent's replies and tool calls, sees its usage
+  after every reply, and stops it softly: it interrupts the turn, asks for a
+  checkpoint, and waits up to 90 seconds for it before ending. It also makes
+  `baton run -i` possible. Without a protocol, the prompt goes in `args`.
+  For Codex, `app-server` takes its sandbox and approval settings from the
+  `-c` flags in `args`; to use `codex exec` instead, drop `protocol` and use
+  `"args": ["exec", "--sandbox", "workspace-write", "{{prompt}}", ...]`.
+  For Gemini CLI over ACP use `"args": ["--acp"]` and `"protocol": "acp"`:
+  baton then hands it the baton tools itself, and allows reads, edits and
+  searches but declines shell commands it is asked to approve. ACP is
+  checked against the protocol, not yet against a real Gemini CLI.
 - `order` is `chain` (always start with the first agent) or `headroom` (start
   with the agent that has the most quota left; agents that report nothing
-  come after, in chain order).
+  come after, in chain order). When the last agent in the chain stops, baton
+  goes back to an earlier one whose usage is under its `handoff_at` again
+  (at most three times a run).
 - `wait_minutes` lets a run wait for the first limit to reset when every agent
   is out, then carry on. baton prints when it will resume; Ctrl+C stops the
   wait and keeps the task. 0, the default, ends the run instead.
@@ -214,17 +256,17 @@ them before your first run and tighten or loosen them to suit you.
 | `.baton/config.json` | Yes | The chain and how to start each agent |
 | `.baton/state.json` | No | The task state. Ignored by `.baton/.gitignore` |
 | `.baton/sessions/` | No | Each agent's prompt and full output, per run |
+| `.baton/limits/` | No | The end of an agent's output whenever it stopped on a limit message or an unknown error. If baton missed a limit, the wording is here: add it to `strong_limit_patterns` |
 
 ## What it does not do yet
 
-- **Interactive sessions.** `baton run` starts agents in their non-interactive
-  mode. Driving interactive sessions through Agent Client Protocol is next.
 - **Read quota for Gemini CLI and Cursor.** Only Claude Code and Codex report
   usage. For the others the switch happens when the limit is hit.
-- **Stop Codex, Gemini CLI and Cursor softly.** Only Claude Code is asked for a
-  checkpoint before it stops. The others are interrupted, and the next agent
-  continues from their last checkpoint, which the baton tools ask them to
-  write as they go.
+- **Stop Cursor softly.** Agents without a `protocol` are interrupted, and the
+  next agent continues from their last checkpoint, which the baton tools ask
+  them to write as they go.
+- **Sync memory with an outside service.** The project memory lives in
+  `.baton/state.json`.
 - **Guarantee the patterns.** Limit detection reads the agent's own error text.
   If an agent changes its wording, add a pattern to the config.
 - **Cursor.** A `cursor` agent is defined but is the least tested of the four.

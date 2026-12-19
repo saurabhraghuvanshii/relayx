@@ -29,12 +29,12 @@ starts from a short brief instead of reading the project again.
 
 | Path | What is there |
 |---|---|
-| `cmd/baton/` | The CLI: `init`, `connect`, `run`, `status`, `brief`, `agents`, `usage`, `reset`, `mcp` |
+| `cmd/baton/` | The CLI: `init`, `connect`, `run`, `status`, `brief`, `agents`, `usage`, `memory`, `reset`, `mcp` |
 | `internal/project/` | Finds the project root and the files under `.baton/` |
 | `internal/config/` | `.baton/config.json`: the agent chain, how to start each agent, limit patterns |
 | `internal/state/` | The shared task state (`state.json`), its lock, and the brief renderer |
 | `internal/mcp/` | MCP server over stdio that exposes the state as tools |
-| `internal/supervisor/` | Starts agents, detects limits, records handoffs, builds prompts; `stream.go` drives Claude over stream-json |
+| `internal/supervisor/` | Starts agents, detects limits, records handoffs, builds prompts. Two-way agents: `stream.go` (core, Claude stream-json), `appserver.go` (Codex), `acp.go` (Agent Client Protocol) |
 | `internal/usage/` | Reads each agent's quota through its own CLI (Claude `get_usage`, `codex app-server`) |
 | `internal/proc/` | Process groups: start, interrupt and kill an agent with its helpers |
 | `internal/repomap/` | The short repository layout behind the `baton_map` tool |

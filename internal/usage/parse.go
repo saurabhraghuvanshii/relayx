@@ -196,6 +196,7 @@ type codexReply struct {
 }
 
 type codexSnapshot struct {
+	LimitID              *string      `json:"limitId"`
 	PlanType             *string      `json:"planType"`
 	Primary              *codexWindow `json:"primary"`
 	Secondary            *codexWindow `json:"secondary"`
@@ -268,6 +269,29 @@ func codexSnap(snap Snapshot, r codexReply) Snapshot {
 	}
 	sort.SliceStable(snap.Windows, func(i, j int) bool { return snap.Windows[i].Minutes < snap.Windows[j].Minutes })
 	return snap
+}
+
+// ParseCodexUpdate reads the params of an app-server
+// "account/rateLimits/updated" notification, which a running Codex sends after
+// each reply. It reports false for limits other than the main Codex one.
+func ParseCodexUpdate(params []byte, now time.Time) (Snapshot, bool) {
+	var p struct {
+		RateLimits *codexSnapshot `json:"rateLimits"`
+	}
+	if json.Unmarshal(params, &p) != nil || p.RateLimits == nil {
+		return Snapshot{}, false
+	}
+	if id := p.RateLimits.LimitID; id != nil && *id != "codex" {
+		return Snapshot{}, false
+	}
+	var r codexReply
+	r.Result = &struct {
+		OrdinaryUsageAllowed *bool                     `json:"ordinaryUsageAllowed"`
+		RateLimits           *codexSnapshot            `json:"rateLimits"`
+		RateLimitsByLimitID  map[string]*codexSnapshot `json:"rateLimitsByLimitId"`
+	}{RateLimits: p.RateLimits}
+	snap := codexSnap(Snapshot{Agent: "codex", At: now}, r)
+	return snap, len(snap.Windows) > 0 || snap.Blocked
 }
 
 // windowName names a window by its length, the way people talk about them.

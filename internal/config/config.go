@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
+	"strings"
 )
 
 // PromptPlaceholder is replaced in an agent's args by the prompt text.
@@ -35,10 +37,25 @@ type Agent struct {
 	Env           map[string]string `json:"env,omitempty"`
 	// Usage says how to read the agent's quota and when to act on it.
 	Usage *Usage `json:"usage,omitempty"`
-	// StreamJSON runs the agent over Claude Code's two-way stream-json
-	// channel: baton renders its output, sees usage on every reply, and can
-	// ask it to checkpoint before it is stopped.
+	// Protocol drives the agent over a two-way channel instead of a single
+	// prompt: "stream-json" (Claude Code), "app-server" (Codex) or "acp"
+	// (Agent Client Protocol, Gemini CLI). baton then renders its output,
+	// sees usage on every reply, can ask it to checkpoint before it is
+	// stopped, and can carry on a conversation with `baton run -i`.
+	Protocol string `json:"protocol,omitempty"`
+	// StreamJSON is the older spelling of "protocol": "stream-json".
 	StreamJSON bool `json:"stream_json,omitempty"`
+}
+
+// Protocols are the two-way channels baton can drive.
+var Protocols = []string{"stream-json", "app-server", "acp"}
+
+// Channel is the agent's two-way protocol, or "" when it takes one prompt.
+func (a Agent) Channel() string {
+	if a.Protocol == "" && a.StreamJSON {
+		return "stream-json"
+	}
+	return a.Protocol
 }
 
 // Usage is the per-agent "usage" block. Every field is optional.
@@ -129,14 +146,15 @@ func Default() Config {
 				Command: "claude",
 				Args: []string{"-p", PromptPlaceholder, "--permission-mode", "acceptEdits", "--allowedTools", "mcp__baton",
 					"--mcp-config", `{"mcpServers":{"baton":{"command":"{{baton}}","args":["mcp"]}}}`},
-				StreamJSON: true,
+				Protocol: "stream-json",
 			},
 			"codex": {
 				Command: "codex",
-				Args: []string{"exec", "--sandbox", "workspace-write", "--skip-git-repo-check",
+				Args: []string{"app-server", "-c", `sandbox_mode="workspace-write"`, "-c", `approval_policy="never"`,
 					"-c", `mcp_servers.baton.command="{{baton}}"`, "-c", `mcp_servers.baton.args=["mcp"]`,
-					// codex exec cannot ask a person, so it would cancel every tool call.
-					"-c", `mcp_servers.baton.default_tools_approval_mode="approve"`, PromptPlaceholder},
+					// Nobody is there to approve, so Codex would cancel every tool call.
+					"-c", `mcp_servers.baton.default_tools_approval_mode="approve"`},
+				Protocol: "app-server",
 			},
 			"gemini": {
 				Command: "gemini",
@@ -220,6 +238,9 @@ func (c Config) Validate() error {
 		case "", "arg", "stdin":
 		default:
 			return fmt.Errorf("agent %q: prompt_via must be \"arg\" or \"stdin\", not %q", name, a.PromptVia)
+		}
+		if p := a.Protocol; p != "" && !slices.Contains(Protocols, p) {
+			return fmt.Errorf("agent %q: protocol must be one of %s, not %q", name, strings.Join(Protocols, ", "), p)
 		}
 		if _, err := Compile(a.LimitPatterns); err != nil {
 			return fmt.Errorf("agent %q: %w", name, err)

@@ -13,16 +13,20 @@ import (
 	"github.com/saurabhraghuvanshii/baton/internal/usage"
 )
 
-// Claude Code's stream-json mode is a two-way channel: baton sends the prompt
-// as a message, reads every event the agent emits, and can interrupt it and
-// send one more message. That allows a soft stop: "write a checkpoint, then
-// end", instead of killing the agent mid-edit.
+// A two-way agent is driven over a channel: baton sends the prompt as a
+// message, reads every event the agent emits, and can interrupt a turn and
+// send one more message. That allows a soft stop ("write a checkpoint, then
+// end") instead of killing the agent mid-edit, and it lets a person keep
+// talking to the agent between turns.
+//
+// stream is the part every protocol shares; proto is the wire format:
+// Claude Code's stream-json, Codex's app-server, or Agent Client Protocol.
 
 // stopMessage is what the agent gets after an interrupt. Keep it short: it is
 // paid for in tokens.
 const stopMessage = "Stop now: %s. Call baton_checkpoint with where things stand and the next step, then end your turn. Do no other work."
 
-// streamFlags are added to the agent's args when stream_json is on.
+// streamFlags are added to the agent's args for the stream-json protocol.
 var streamFlags = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
 
 // streamResult is the end of one turn.
@@ -31,20 +35,45 @@ type streamResult struct {
 	text    string
 }
 
-// stream drives one agent in stream-json mode.
+// proto is one agent's wire format. Its methods run with the stream's
+// lock not held; handle runs on the reader goroutine.
+type proto interface {
+	begin(st *stream, prompt string) // any handshake, then the first turn
+	say(st *stream, text string)     // one more turn
+	interrupt(st *stream)            // end the current turn early
+	handle(st *stream, line []byte, out io.Writer)
+}
+
+// stream drives one two-way agent.
 type stream struct {
 	mu     sync.Mutex
 	stdin  io.WriteCloser
 	closed bool
+	p      proto
 
 	results chan streamResult   // one per finished turn
-	limits  chan usage.Snapshot // from rate_limit_event, newest wins
+	limits  chan usage.Snapshot // live usage, newest wins
 	last    streamResult
 }
 
-func newStream(stdin io.WriteCloser) *stream {
-	return &stream{stdin: stdin, results: make(chan streamResult, 8), limits: make(chan usage.Snapshot, 1)}
+func newStream(stdin io.WriteCloser, p proto) *stream {
+	return &stream{stdin: stdin, p: p, results: make(chan streamResult, 8), limits: make(chan usage.Snapshot, 1)}
 }
+
+// newProto returns the wire format for a protocol name from the config.
+func newProto(name, root string) proto {
+	switch name {
+	case "app-server":
+		return &appServer{root: root}
+	case "acp":
+		return &acp{root: root}
+	}
+	return claudeStream{}
+}
+
+func (st *stream) begin(prompt string) { st.p.begin(st, prompt) }
+func (st *stream) say(text string)     { st.p.say(st, text) }
+func (st *stream) interrupt()          { st.p.interrupt(st) }
 
 // send writes one JSON message to the agent.
 func (st *stream) send(v any) {
@@ -55,6 +84,26 @@ func (st *stream) send(v any) {
 	}
 	data, _ := json.Marshal(v)
 	st.stdin.Write(append(data, '\n'))
+}
+
+// finish reports the end of a turn without ever blocking the reader; eight
+// unread turns is far more than happens.
+func (st *stream) finish(r streamResult) {
+	select {
+	case st.results <- r:
+	default:
+	}
+}
+
+// limit reports a usage reading, keeping only the newest.
+func (st *stream) limit(snap usage.Snapshot) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	select {
+	case <-st.limits:
+	default:
+	}
+	st.limits <- snap
 }
 
 // errSoftTimeout means the agent did not finish a turn in time.
@@ -78,10 +127,6 @@ func (st *stream) close() {
 	}
 }
 
-func userMessage(text string) map[string]any {
-	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}}
-}
-
 // read renders the agent's events as text into out and reports turn ends and
 // usage. It returns when the agent's stdout closes.
 func (st *stream) read(r io.Reader, out io.Writer, raw io.Writer) {
@@ -92,12 +137,27 @@ func (st *stream) read(r io.Reader, out io.Writer, raw io.Writer) {
 			if raw != nil {
 				raw.Write(line)
 			}
-			st.render(line, out)
+			st.p.handle(st, line, out)
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+// ---- Claude Code stream-json ----
+
+type claudeStream struct{}
+
+func (claudeStream) begin(st *stream, prompt string) { st.send(userMessage(prompt)) }
+func (claudeStream) say(st *stream, text string)     { st.send(userMessage(text)) }
+func (claudeStream) interrupt(st *stream) {
+	st.send(map[string]any{"type": "control_request", "request_id": "baton-stop", "request": map[string]any{"subtype": "interrupt"}})
+}
+func (claudeStream) handle(st *stream, line []byte, out io.Writer) { st.render(line, out) }
+
+func userMessage(text string) map[string]any {
+	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}}
 }
 
 type event struct {
@@ -151,17 +211,10 @@ func (st *stream) render(line []byte, out io.Writer) {
 		if res.isError && strings.TrimSpace(ev.Result) != "" {
 			fmt.Fprintln(out, strings.TrimSpace(ev.Result))
 		}
-		select { // never block the reader; eight turns is far more than happens
-		case st.results <- res:
-		default:
-		}
+		st.finish(res)
 	case "rate_limit_event":
 		if snap, ok := limitSnapshot(ev); ok {
-			select { // keep only the newest
-			case <-st.limits:
-			default:
-			}
-			st.limits <- snap
+			st.limit(snap)
 		}
 	}
 }

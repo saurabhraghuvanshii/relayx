@@ -14,6 +14,8 @@ type BriefOptions struct {
 	MaxFiles     int
 	MaxAttempts  int
 	MaxNotes     int
+	MaxMessages  int
+	MaxMemory    int
 	MaxChanged   int
 	MaxTailLines int
 }
@@ -24,6 +26,8 @@ var DefaultBrief = BriefOptions{
 	MaxFiles:     25,
 	MaxAttempts:  10,
 	MaxNotes:     8,
+	MaxMessages:  5,
+	MaxMemory:    15,
 	MaxChanged:   40,
 	MaxTailLines: 15,
 }
@@ -50,6 +54,14 @@ func Brief(s *State, o BriefOptions) string {
 		b.WriteString("\n")
 		if line := quotaLine(s); line != "" {
 			b.WriteString(line + "\n")
+		}
+	}
+
+	if items := tail(s.Messages, o.MaxMessages); len(items) > 0 {
+		b.WriteString("\n## What the person said (newest last)\n")
+		writeOmitted(&b, len(s.Messages), len(items))
+		for _, m := range items {
+			writeItem(&b, clipText(m.Text, 400), "")
 		}
 	}
 
@@ -91,6 +103,14 @@ func Brief(s *State, o BriefOptions) string {
 		writeOmitted(&b, len(s.Attempts), len(items))
 		for _, a := range items {
 			writeItem(&b, a.What, a.Why)
+		}
+	}
+
+	if items := tail(s.Memory, o.MaxMemory); len(items) > 0 {
+		b.WriteString("\n## Project memory (from earlier tasks)\n")
+		writeOmitted(&b, len(s.Memory), len(items))
+		for _, n := range items {
+			writeItem(&b, n.Text, "")
 		}
 	}
 
@@ -147,6 +167,13 @@ func quotaLine(s *State) string {
 // per token. It is for showing people the order of magnitude, nothing more.
 func EstimateTokens(text string) int {
 	return (len(text) + 3) / 4
+}
+
+func clipText(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max] + "..."
 }
 
 func stepMark(status string) string {

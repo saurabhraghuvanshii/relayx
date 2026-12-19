@@ -70,3 +70,20 @@ func TestUsageSettingsDefaults(t *testing.T) {
 		t.Fatalf("explicit = %+v", u)
 	}
 }
+
+func TestProtocolIsCheckedAndOldSpellingWorks(t *testing.T) {
+	cfg := Default()
+	a := cfg.Agents["claude"]
+	a.Protocol = "telepathy"
+	cfg.Agents["claude"] = a
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "protocol must be one of") {
+		t.Errorf("err = %v", err)
+	}
+	old := Agent{StreamJSON: true}
+	if old.Channel() != "stream-json" {
+		t.Errorf("stream_json: true should mean the stream-json protocol, got %q", old.Channel())
+	}
+	if Default().Agents["codex"].Channel() != "app-server" {
+		t.Error("codex should run over app-server by default")
+	}
+}

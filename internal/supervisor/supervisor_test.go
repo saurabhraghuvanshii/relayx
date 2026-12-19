@@ -68,6 +68,15 @@ func fakeAgent(part string) int {
 			return nil
 		})
 		return 0
+	case "limit-once":
+		marker := filepath.Join(os.Getenv("BATON_ROOT"), ".baton", "limit-once")
+		if _, err := os.Stat(marker); err != nil {
+			os.WriteFile(marker, nil, 0o644)
+			fmt.Println("You've hit your usage limit.")
+			return 1
+		}
+		fmt.Println("All done.")
+		return 0
 	case "fail":
 		fmt.Println("panic: boom")
 		return 3
@@ -76,6 +85,10 @@ func fakeAgent(part string) int {
 		return 0
 	case "stream-ok", "stream-soft", "stream-error", "stream-deaf":
 		return fakeStreamAgent(part, store)
+	case "app-ok", "app-soft", "app-refuse":
+		return fakeAppServer(part, store)
+	case "acp-ok", "acp-slow":
+		return fakeACP(part, store)
 	}
 	fmt.Println("unknown part", part)
 	return 99

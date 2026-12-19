@@ -38,7 +38,10 @@ Usage:
   baton agents               show the chain, which agents are installed, and their usage
   baton usage                show how much of each agent's quota is used
                              (also: baton --usage). Reading costs no quota
-  baton reset --yes          forget the current task
+  baton memory               list what baton remembers across tasks
+  baton memory add "fact"    remember a fact for every future task
+  baton memory forget <n>    drop fact number n
+  baton reset --yes          forget the current task (memory and usage stay)
   baton mcp                  run the MCP server (agents start this themselves)
   baton version
 
@@ -51,6 +54,8 @@ Run flags:
   --from <agent>   start with this agent instead of the first in the chain
   --new            replace an unfinished task
   --dry-run        show the command and prompt without starting anything
+  -i, --interactive  talk to the agent between turns; at a limit the next
+                   agent picks up the conversation (needs a "protocol" agent)
 `
 
 func main() {
@@ -79,6 +84,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdAgents(stdout)
 	case "usage", "--usage":
 		err = cmdUsage(rest, stdout)
+	case "memory":
+		err = cmdMemory(rest, stdout)
 	case "reset":
 		err = cmdReset(rest, stdout)
 	case "mcp":
@@ -158,7 +165,7 @@ func cmdInit(args []string, out io.Writer) error {
 		return err
 	}
 	// The task state is local working memory; the config is worth sharing.
-	ignore := "state.json\nstate.json.lock\n*.tmp\nsessions/\n"
+	ignore := "state.json\nstate.json.lock\n*.tmp\nsessions/\nlimits/\n"
 	if err := os.WriteFile(filepath.Join(paths.Dir, ".gitignore"), []byte(ignore), 0o644); err != nil {
 		return err
 	}
@@ -185,6 +192,8 @@ func cmdRun(args []string, out io.Writer) (int, error) {
 	fs.StringVar(&o.From, "from", "", "")
 	fs.BoolVar(&o.New, "new", false, "")
 	fs.BoolVar(&o.DryRun, "dry-run", false, "")
+	fs.BoolVar(&o.Interactive, "interactive", false, "")
+	fs.BoolVar(&o.Interactive, "i", false, "")
 	positional, err := parse(fs, args)
 	if err != nil {
 		return 1, err
@@ -199,7 +208,9 @@ func cmdRun(args []string, out io.Writer) (int, error) {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	res, err := supervisor.New(paths, cfg, out).Run(ctx, o)
+	sup := supervisor.New(paths, cfg, out)
+	sup.In = os.Stdin
+	res, err := sup.Run(ctx, o)
 	switch res.Status {
 	case state.StatusExhausted:
 		return 2, err
@@ -335,10 +346,16 @@ func cmdReset(args []string, out io.Writer) error {
 		fmt.Fprintf(out, "This forgets the task %q and everything recorded for it.\nSession logs in %s are kept. Run `baton reset --yes` to go ahead.\n", st.Goal, rel(paths.Sessions))
 		return nil
 	}
-	if err := os.Remove(paths.State); err != nil && !errors.Is(err, os.ErrNotExist) {
+	// The task goes; what outlives a task stays.
+	if _, err := state.NewStore(paths.State).Update(func(cur *state.State) error {
+		memory, usage := cur.Memory, cur.Usage
+		*cur = *state.New()
+		cur.Memory, cur.Usage = memory, usage
+		return nil
+	}); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Task forgotten.")
+	fmt.Fprintln(out, "Task forgotten. Project memory and usage readings are kept.")
 	return nil
 }
 

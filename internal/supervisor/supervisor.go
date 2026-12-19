@@ -7,6 +7,7 @@
 package supervisor
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -32,6 +33,9 @@ type Options struct {
 	New    bool   // replace an unfinished task
 	From   string // start with this agent instead of the default
 	DryRun bool   // show the command and prompt, start nothing
+	// Interactive keeps the conversation open: after each turn baton asks
+	// the person for the next message instead of ending the agent.
+	Interactive bool
 }
 
 // Outcome is how a run ended.
@@ -66,6 +70,15 @@ type Supervisor struct {
 	// recent holds usage readings for a few seconds, so choosing an order and
 	// then checking the first agent does not read twice.
 	recent map[string]usage.Snapshot
+	// In is where an interactive run reads the person's messages.
+	In io.Reader
+	// lines carries the person's messages in an interactive run; it closes
+	// when In ends.
+	lines <-chan string
+	// wraps counts returns to the start of the chain in this run.
+	wraps int
+	// hinted is set once the person has been told how to reply.
+	hinted bool
 }
 
 // recentFor is how long a reading in recent is reused.
@@ -126,6 +139,10 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 		return Outcome{}, err
 	}
 	s.dryRun = o.DryRun
+	s.wraps = 0
+	if o.Interactive && !o.DryRun {
+		s.lines = readLines(s.In)
+	}
 	task := strings.TrimSpace(o.Task)
 	unfinished := st.Goal != "" && st.Status != state.StatusDone
 
@@ -188,9 +205,9 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 	if fresh {
 		goal, session := st.Goal, st.Session
 		if _, err := s.Store.Update(func(cur *state.State) error {
-			kept := cur.Usage
+			usage, memory := cur.Usage, cur.Memory
 			*cur = *state.New()
-			cur.Goal, cur.Session, cur.Usage = goal, session, kept
+			cur.Goal, cur.Session, cur.Usage, cur.Memory = goal, session, usage, memory
 			return nil
 		}); err != nil {
 			return Outcome{}, err
@@ -221,10 +238,16 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 			s.say("starting %s with a brief of about %d tokens", name, state.EstimateTokens(prompt))
 		}
 
+		if s.lines != nil && agent.Channel() == "" {
+			s.say("%s has no \"protocol\" set, so it works without your messages", name)
+		}
 		res := s.runAgent(ctx, turn, name, agent, prompt, st.Session)
 		// Its quota has moved while it worked: never reuse the earlier reading.
 		delete(s.recent, name)
 		kind, reason := s.classify(ctx, name, agent, res)
+		if kind == endFailed && res.startErr == nil || reason == limitReason {
+			s.keepTail(name, reason, res.tail)
+		}
 
 		switch kind {
 		case endDone:
@@ -241,6 +264,9 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 		}
 
 		next := s.nextAvailable(ctx, idx+1)
+		if next < 0 {
+			next = s.wrapAround(ctx, idx)
+		}
 		if next < 0 {
 			s.say("%s %s, and no agent is left in the chain", name, reason)
 			next = s.waitForReset(ctx)
@@ -349,6 +375,44 @@ func (s *Supervisor) nextAvailable(ctx context.Context, from int) int {
 	}
 	return -1
 }
+
+// wrapAround looks for an agent earlier in the chain than current whose
+// quota is back under its handoff_at: its limit has reset since it stopped.
+// Only agents with a usage reading count, because for the others there is no
+// telling whether the limit that stopped them is over.
+func (s *Supervisor) wrapAround(ctx context.Context, current int) int {
+	// A limit seen in the output that the reading does not show would
+	// otherwise send the task round and round.
+	if s.wraps >= maxWraps {
+		return -1
+	}
+	for i := 0; i < current; i++ {
+		name := s.Cfg.Chain[i]
+		agent := s.Cfg.Agents[name]
+		if _, err := s.LookPath(agent.Command); err != nil {
+			continue
+		}
+		snap, ok := s.readUsage(ctx, name)
+		if !ok || !snap.Available || len(snap.Windows) == 0 {
+			continue
+		}
+		u := agent.UsageSettings()
+		limit := u.HandoffAt
+		if limit <= 0 {
+			limit = u.SkipAt
+		}
+		if snap.Blocked || snap.WorstPercent() >= limit {
+			continue
+		}
+		s.say("back to %s: %s", name, snap.Summary(time.Now()))
+		s.wraps++
+		return i
+	}
+	return -1
+}
+
+// maxWraps is how often one run may go back to the start of the chain.
+const maxWraps = 3
 
 // probeFor returns the usage probe for an agent, or nil when it has none.
 func (s *Supervisor) probeFor(name string) usage.Probe {
@@ -570,6 +634,7 @@ type runResult struct {
 	tail       []string
 	overBudget bool
 	overUsage  string // why the agent was stopped for its quota, or ""
+	switched   bool   // the person asked for the next agent
 	duration   time.Duration
 }
 
@@ -582,7 +647,8 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	os.WriteFile(promptFile, []byte(prompt), 0o644)
 
 	argv, viaStdin := buildArgs(agent, prompt, promptFile)
-	if agent.StreamJSON {
+	channel := agent.Channel()
+	if channel == "stream-json" {
 		argv = withFlags(argv, streamFlags)
 	}
 	path, err := s.LookPath(agent.Command)
@@ -595,7 +661,7 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	for k, v := range agent.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	if viaStdin && !agent.StreamJSON {
+	if viaStdin && channel == "" {
 		cmd.Stdin = strings.NewReader(prompt)
 	}
 	logFile, _ := os.Create(base + ".log")
@@ -614,12 +680,12 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	var st *stream
 	var events *io.PipeWriter
 	readDone := make(chan struct{})
-	if agent.StreamJSON {
+	if channel != "" {
 		stdin, err := cmd.StdinPipe()
 		if err != nil {
 			return runResult{startErr: err, exitCode: -1}
 		}
-		st = newStream(stdin)
+		st = newStream(stdin, newProto(channel, s.Paths.Root))
 		var pr *io.PipeReader
 		pr, events = io.Pipe()
 		cmd.Stdout = events
@@ -655,13 +721,18 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	var results <-chan streamResult
 	var limits <-chan usage.Snapshot
 	if st != nil {
-		st.send(userMessage(prompt))
+		st.begin(prompt)
 		results, limits = st.results, st.limits
 	}
+	// In an interactive run, after a turn the person's next message goes to
+	// the agent. asking is non-nil only while baton waits for one.
+	var asking <-chan string
 	// halt stops the agent: softly when it can be asked to checkpoint first.
 	halt := func(why string) error {
 		if st != nil {
-			return s.softStop(st, cmd, done, why)
+			// While baton waits for the person no turn is running, so there
+			// is nothing to interrupt.
+			return s.softStop(st, cmd, done, why, asking != nil)
 		}
 		return s.stop(cmd, done)
 	}
@@ -725,9 +796,32 @@ wait:
 				break wait
 			}
 		case r := <-results:
-			// The turn is over: closing stdin lets the agent exit.
 			st.last = r
-			st.close()
+			if s.lines == nil || r.isError {
+				// The turn is over: closing stdin lets the agent exit.
+				st.close()
+				continue
+			}
+			s.ask(name)
+			asking = s.lines
+		case line, ok := <-asking:
+			switch cmd := strings.TrimSpace(line); {
+			case !ok || cmd == "/done":
+				asking = nil
+				st.close()
+			case cmd == "/switch":
+				asking = nil
+				res.switched = true
+				s.say("passing the conversation on, asking %s to checkpoint", name)
+				waitErr = halt("the person is switching to another agent")
+				break wait
+			case cmd == "":
+				s.ask(name)
+			default:
+				asking = nil
+				s.remember(cmd)
+				st.say(cmd)
+			}
 		case snap := <-limits:
 			if over, why := overLimit(snap, u.HandoffAt); over && u.HandoffAt > 0 {
 				res.overUsage = why
@@ -757,9 +851,51 @@ wait:
 	return res
 }
 
+// readLines sends each line of r, then closes the channel at its end.
+func readLines(r io.Reader) <-chan string {
+	ch := make(chan string)
+	if r == nil {
+		close(ch)
+		return ch
+	}
+	go func() {
+		defer close(ch)
+		sc := bufio.NewScanner(r)
+		sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+		for sc.Scan() {
+			ch <- sc.Text()
+		}
+	}()
+	return ch
+}
+
+// ask shows that the agent waits for the person's next message.
+func (s *Supervisor) ask(name string) {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	if s.midLine {
+		fmt.Fprintln(s.Out)
+	}
+	if !s.hinted {
+		fmt.Fprintf(s.Out, "baton | %s is waiting for you. Type a message; /switch passes the work to the next agent, /done ends.\n", name)
+		s.hinted = true
+	}
+	fmt.Fprint(s.Out, "you > ")
+	s.midLine = false
+}
+
+// remember keeps the person's message in the state, so the next agent
+// knows what was asked even if this one stops before it is done.
+func (s *Supervisor) remember(text string) {
+	s.Store.Update(func(cur *state.State) error {
+		cur.AddMessage(text, s.Store.Now().UTC())
+		return nil
+	})
+}
+
 // softStop interrupts a stream agent's turn, asks it to write a checkpoint,
 // waits for that turn, then lets it exit. It falls back to stop on timeouts.
-func (s *Supervisor) softStop(st *stream, cmd *exec.Cmd, done <-chan error, why string) error {
+func (s *Supervisor) softStop(st *stream, cmd *exec.Cmd, done <-chan error, why string, idle bool) error {
 	// next waits for the agent's next turn to end. exited reports that the
 	// agent ended on its own instead.
 	next := func(d time.Duration) (exited bool, err error) {
@@ -776,11 +912,13 @@ func (s *Supervisor) softStop(st *stream, cmd *exec.Cmd, done <-chan error, why 
 		}
 	}
 	if !st.isClosed() {
-		st.send(map[string]any{"type": "control_request", "request_id": "baton-stop", "request": map[string]any{"subtype": "interrupt"}})
-		if exited, err := next(15 * s.second); exited {
-			return err
+		if !idle {
+			st.interrupt()
+			if exited, err := next(15 * s.second); exited {
+				return err
+			}
 		}
-		st.send(userMessage(fmt.Sprintf(stopMessage, why)))
+		st.say(fmt.Sprintf(stopMessage, why))
 		exited, err := next(time.Duration(checkpointSeconds) * s.second)
 		if exited {
 			return err
@@ -833,6 +971,33 @@ func exitCode(err error) int {
 	return -1
 }
 
+// limitReason is the handoff reason when a limit message was found in the
+// output.
+const limitReason = "hit a usage or rate limit"
+
+// keepTail saves the end of an agent's output when it stopped on a limit
+// message or an error baton did not recognise. Real limit messages are rare
+// and change wording; these files are what new patterns are made from.
+func (s *Supervisor) keepTail(name, reason string, tail []string) {
+	if len(tail) == 0 {
+		return
+	}
+	dir := filepath.Join(s.Paths.Dir, "limits")
+	if os.MkdirAll(dir, 0o755) != nil {
+		return
+	}
+	at := s.Store.Now()
+	file := filepath.Join(dir, at.UTC().Format("20060102-150405")+"-"+name+".txt")
+	body := fmt.Sprintf("agent: %s\nreason: %s\nat: %s\n\n%s\n", name, reason, at.UTC().Format(time.RFC3339), strings.Join(tail, "\n"))
+	if os.WriteFile(file, []byte(body), 0o644) == nil {
+		rel, err := filepath.Rel(s.Paths.Root, file)
+		if err != nil {
+			rel = file
+		}
+		s.say("saved the end of %s's output to %s", name, filepath.ToSlash(rel))
+	}
+}
+
 type ending int
 
 const (
@@ -858,6 +1023,9 @@ func (s *Supervisor) classify(ctx context.Context, name string, agent config.Age
 	if res.overUsage != "" {
 		return endHandoff, res.overUsage
 	}
+	if res.switched {
+		return endHandoff, "was switched out by the person"
+	}
 	if res.overBudget {
 		return endHandoff, fmt.Sprintf("reached its time budget of %d minutes", agent.MaxMinutes)
 	}
@@ -865,7 +1033,7 @@ func (s *Supervisor) classify(ctx context.Context, name string, agent config.Age
 	weak, _ := config.Compile(s.Cfg.WeakLimit)
 	if line, ok := limitHit(res.tail, res.exitCode, strong, weak); ok {
 		s.say("limit detected in %s's output: %s", name, clip(line, 160))
-		return endHandoff, "hit a usage or rate limit"
+		return endHandoff, limitReason
 	}
 	if res.exitCode == 0 {
 		return endDone, ""
@@ -876,7 +1044,7 @@ func (s *Supervisor) classify(ctx context.Context, name string, agent config.Age
 // buildArgs fills the placeholders in an agent's arguments. It reports whether
 // the prompt goes to standard input instead.
 func buildArgs(agent config.Agent, prompt, promptFile string) ([]string, bool) {
-	viaStdin := agent.PromptVia == "stdin" || agent.StreamJSON
+	viaStdin := agent.PromptVia == "stdin" || agent.Channel() != ""
 	argv := make([]string, 0, len(agent.Args))
 	for _, a := range agent.Args {
 		if viaStdin && a == config.PromptPlaceholder {

@@ -215,3 +215,17 @@ func TestMapDescribesTheProject(t *testing.T) {
 		t.Errorf("map = %q", got)
 	}
 }
+
+func TestNoteWithKeepGoesToProjectMemory(t *testing.T) {
+	srv := newServer(t)
+	srv.Agent = "codex"
+	talk(t, srv,
+		call(1, "baton_note", `{"text":"tests need docker","keep":true}`),
+		call(2, "baton_note", `{"text":"Tests need docker","keep":true}`),
+		call(3, "baton_note", `{"text":"only for this task"}`),
+	)
+	st, _ := srv.Store.Load()
+	if len(st.Memory) != 1 || st.Memory[0].By != "codex" || len(st.Notes) != 1 {
+		t.Fatalf("memory = %+v, notes = %+v", st.Memory, st.Notes)
+	}
+}

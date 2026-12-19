@@ -223,7 +223,7 @@ Next: write main_test.go for /health
               <tr><th scope="row"><code>baton_decide</code></th><td>Records a decision so the next agent does not reopen it.</td></tr>
               <tr><th scope="row"><code>baton_touch</code></th><td>Notes a file that matters and why, so nobody has to search for it.</td></tr>
               <tr><th scope="row"><code>baton_fail</code></th><td>Records an approach that did not work.</td></tr>
-              <tr><th scope="row"><code>baton_note</code></th><td>Saves a project fact that would otherwise be rediscovered.</td></tr>
+              <tr><th scope="row"><code>baton_note</code></th><td>Saves a project fact that would otherwise be rediscovered. With <code>keep</code>, it stays for future tasks too.</td></tr>
               <tr><th scope="row"><code>baton_set_goal</code></th><td>Sets the goal when the task changes.</td></tr>
               <tr><th scope="row"><code>baton_handoff</code></th><td>Asks to be replaced by the next agent.</td></tr>
               <tr><th scope="row"><code>baton_map</code></th><td>Gets the repository layout in a few lines instead of listing the tree.</td></tr>
@@ -268,7 +268,12 @@ Next: write main_test.go for /health
             <h3>Start a task</h3>
             <div class="cmd"><pre tabindex="0"><code>baton run "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
+          <li>
+            <h3>Or talk to it as it works</h3>
+            <div class="cmd"><pre tabindex="0"><code>baton run -i "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
+          </li>
         </ol>
+        <p class="fine">With <code>-i</code> you reply after each turn. If the agent runs out of quota mid-conversation, the next one gets your messages in its brief and carries on. <code>/switch</code> hands over yourself, <code>/done</code> ends. Facts that outlive a task go in with <code>baton memory add</code>.</p>
         <p class="fine">Needs Go 1.22 or newer and at least one agent's command-line tool installed. <code>baton agents</code> shows which ones it can find, and <code>baton --usage</code> shows how much of each one's quota is used, with reset times.</p>
       </div>
     </div>
@@ -279,9 +284,8 @@ Next: write main_test.go for /health
       <h2 class="sec-title">What it does not do yet</h2>
       <div class="sec-body">
         <dl class="facts">
-          <div><dt>Interactive sessions</dt><dd><code>baton run</code> starts agents in their non-interactive mode. Driving interactive sessions through Agent Client Protocol comes next.</dd></div>
           <div><dt>Quota for Gemini CLI and Cursor</dt><dd>Only Claude Code and Codex report their usage. For the others the switch happens when a limit is hit.</dd></div>
-          <div><dt>A soft stop for every agent</dt><dd>Claude Code is asked for a checkpoint before it stops. Codex, Gemini CLI and Cursor are interrupted, and the next agent continues from the last checkpoint they wrote.</dd></div>
+          <div><dt>A soft stop for every agent</dt><dd>Claude Code, Codex and agents that speak Agent Client Protocol are asked for a checkpoint before they stop. Cursor is interrupted, and the next agent continues from the last checkpoint it wrote.</dd></div>
           <div><dt>A guarantee on wording</dt><dd>Limit detection reads each agent's own error text. If an agent changes it, you add a pattern to the config.</dd></div>
         </dl>
       </div>

@@ -97,22 +97,54 @@ type Request struct {
 
 // State is the whole shared memory for one task.
 type State struct {
-	Version        int         `json:"version"`
-	Session        string      `json:"session,omitempty"`
-	Goal           string      `json:"goal,omitempty"`
-	Status         string      `json:"status"`
-	Active         string      `json:"active,omitempty"`
-	Checkpoint     *Checkpoint `json:"checkpoint,omitempty"`
-	Plan           []Step      `json:"plan,omitempty"`
-	Decisions      []Decision  `json:"decisions,omitempty"`
-	Files          []FileNote  `json:"files,omitempty"`
-	Attempts       []Attempt   `json:"attempts,omitempty"`
-	Notes          []Note      `json:"notes,omitempty"`
-	Handoffs       []Handoff   `json:"handoffs,omitempty"`
-	HandoffRequest *Request    `json:"handoff_request,omitempty"`
+	Version    int         `json:"version"`
+	Session    string      `json:"session,omitempty"`
+	Goal       string      `json:"goal,omitempty"`
+	Status     string      `json:"status"`
+	Active     string      `json:"active,omitempty"`
+	Checkpoint *Checkpoint `json:"checkpoint,omitempty"`
+	Plan       []Step      `json:"plan,omitempty"`
+	Decisions  []Decision  `json:"decisions,omitempty"`
+	Files      []FileNote  `json:"files,omitempty"`
+	Attempts   []Attempt   `json:"attempts,omitempty"`
+	Notes      []Note      `json:"notes,omitempty"`
+	// Memory is facts about the project that outlive the task: a new task
+	// and `baton reset` keep them.
+	Memory []Note `json:"memory,omitempty"`
+	// Messages are what the person said in an interactive run.
+	Messages       []Note    `json:"messages,omitempty"`
+	Handoffs       []Handoff `json:"handoffs,omitempty"`
+	HandoffRequest *Request  `json:"handoff_request,omitempty"`
 	// Usage is the latest quota reading per agent. It outlives the task.
 	Usage     map[string]usage.Snapshot `json:"usage,omitempty"`
 	UpdatedAt time.Time                 `json:"updated_at"`
+}
+
+// MaxMemory is how many facts the project memory holds; the oldest go first.
+const MaxMemory = 100
+
+// Remember adds a fact to the project memory unless it is already there.
+func (s *State) Remember(n Note) {
+	for _, m := range s.Memory {
+		if strings.EqualFold(strings.TrimSpace(m.Text), strings.TrimSpace(n.Text)) {
+			return
+		}
+	}
+	s.Memory = append(s.Memory, n)
+	if len(s.Memory) > MaxMemory {
+		s.Memory = s.Memory[len(s.Memory)-MaxMemory:]
+	}
+}
+
+// maxMessages is how many of the person's messages the state keeps.
+const maxMessages = 20
+
+// AddMessage records something the person said, keeping the newest.
+func (s *State) AddMessage(text string, at time.Time) {
+	s.Messages = append(s.Messages, Note{Text: text, By: "person", At: at})
+	if len(s.Messages) > maxMessages {
+		s.Messages = s.Messages[len(s.Messages)-maxMessages:]
+	}
 }
 
 // SetUsage stores an agent's latest quota reading.

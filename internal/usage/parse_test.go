@@ -154,3 +154,19 @@ func TestDefaultKind(t *testing.T) {
 		}
 	}
 }
+
+func TestParseCodexUpdate(t *testing.T) {
+	now := time.Unix(1797691000, 0)
+	params := []byte(`{"rateLimits":{"limitId":"codex","primary":{"usedPercent":2,"windowDurationMins":300,"resetsAt":1797695141},"secondary":{"usedPercent":0,"windowDurationMins":10080,"resetsAt":1798281941},"planType":"plus","rateLimitReachedType":null}}`)
+	snap, ok := ParseCodexUpdate(params, now)
+	if !ok || snap.Blocked || len(snap.Windows) != 2 || snap.Windows[0].Name != "session" || snap.Windows[0].UsedPercent != 2 {
+		t.Fatalf("got %+v ok=%v", snap, ok)
+	}
+	if _, ok := ParseCodexUpdate([]byte(`{"rateLimits":{"limitId":"other","primary":{"usedPercent":50}}}`), now); ok {
+		t.Fatal("a limit other than codex should be ignored")
+	}
+	snap, ok = ParseCodexUpdate([]byte(`{"rateLimits":{"limitId":"codex","rateLimitReachedType":"primary"}}`), now)
+	if !ok || !snap.Blocked {
+		t.Fatalf("reached limit should block: %+v", snap)
+	}
+}

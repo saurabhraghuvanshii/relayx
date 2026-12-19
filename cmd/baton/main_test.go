@@ -109,3 +109,41 @@ func TestUsageScreen(t *testing.T) {
 		t.Errorf("windows out of order\n%s", out)
 	}
 }
+
+func TestMemorySurvivesReset(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("BATON_ROOT", root)
+	os.MkdirAll(filepath.Join(root, ".baton"), 0o755)
+	if err := config.Save(filepath.Join(root, ".baton", "config.json"), config.Default()); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	do := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		if code := run(args, &out, &out); code != 0 {
+			t.Fatalf("%v: exit %d\n%s", args, code, out.String())
+		}
+		return out.String()
+	}
+	do("memory", "add", "the", "tests", "need", "docker")
+	do("memory", "add", "use make test")
+	store := filepath.Join(root, ".baton", "state.json")
+	data, _ := os.ReadFile(store)
+	os.WriteFile(store, []byte(strings.Replace(string(data), `"version"`, `"goal":"old task","version"`, 1)), 0o644)
+
+	if got := do("reset", "--yes"); !strings.Contains(got, "memory") {
+		t.Errorf("reset said %q", got)
+	}
+	got := do("memory")
+	if !strings.Contains(got, "1. the tests need docker") || !strings.Contains(got, "2. use make test") {
+		t.Errorf("memory after reset:\n%s", got)
+	}
+	do("memory", "forget", "1")
+	if got := do("brief"); !strings.Contains(got, "Project memory") || strings.Contains(got, "docker") || !strings.Contains(got, "use make test") {
+		t.Errorf("brief:\n%s", got)
+	}
+	if code := run([]string{"memory", "forget", "9"}, &out, &out); code == 0 {
+		t.Error("forgetting a missing fact should fail")
+	}
+}
