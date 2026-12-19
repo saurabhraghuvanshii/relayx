@@ -34,9 +34,10 @@ starts from a short brief instead of reading the project again.
 | `internal/config/` | `.baton/config.json`: the agent chain, how to start each agent, limit patterns |
 | `internal/state/` | The shared task state (`state.json`), its lock, and the brief renderer |
 | `internal/mcp/` | MCP server over stdio that exposes the state as tools |
-| `internal/supervisor/` | Starts agents, detects limits, records handoffs, builds prompts |
+| `internal/supervisor/` | Starts agents, detects limits, records handoffs, builds prompts; `stream.go` drives Claude over stream-json |
 | `internal/usage/` | Reads each agent's quota through its own CLI (Claude `get_usage`, `codex app-server`) |
 | `internal/proc/` | Process groups: start, interrupt and kill an agent with its helpers |
+| `internal/repomap/` | The short repository layout behind the `baton_map` tool |
 | `website/` | Static site for GitHub Pages. Plain HTML, CSS and JS, no build step |
 | `.github/workflows/` | `ci.yml` runs the tests, `pages.yml` deploys `website/` |
 

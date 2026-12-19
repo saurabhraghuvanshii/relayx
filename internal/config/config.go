@@ -16,6 +16,10 @@ const PromptPlaceholder = "{{prompt}}"
 // PromptFilePlaceholder is replaced by the path of a file that holds the prompt.
 const PromptFilePlaceholder = "{{prompt_file}}"
 
+// BatonPlaceholder is replaced by the full path of the running baton binary,
+// so an agent can start the baton MCP server without baton being on PATH.
+const BatonPlaceholder = "{{baton}}"
+
 // Agent describes how to start one coding agent without a human at the keyboard.
 type Agent struct {
 	Command string   `json:"command"`
@@ -31,6 +35,10 @@ type Agent struct {
 	Env           map[string]string `json:"env,omitempty"`
 	// Usage says how to read the agent's quota and when to act on it.
 	Usage *Usage `json:"usage,omitempty"`
+	// StreamJSON runs the agent over Claude Code's two-way stream-json
+	// channel: baton renders its output, sees usage on every reply, and can
+	// ask it to checkpoint before it is stopped.
+	StreamJSON bool `json:"stream_json,omitempty"`
 }
 
 // Usage is the per-agent "usage" block. Every field is optional.
@@ -104,6 +112,12 @@ type Config struct {
 	// OnError is "stop" (default) or "handoff": what to do when an agent exits
 	// with an error that is not a limit.
 	OnError string `json:"on_error"`
+	// Order is "chain" (default: always start with the first agent) or
+	// "headroom" (start with the agent that has the most quota left).
+	Order string `json:"order,omitempty"`
+	// WaitMinutes lets a run wait this long for the first limit to reset when
+	// every agent is out, then carry on. 0 means stop instead.
+	WaitMinutes int `json:"wait_minutes,omitempty"`
 }
 
 // Default returns the settings `baton init` writes.
@@ -113,11 +127,16 @@ func Default() Config {
 		Agents: map[string]Agent{
 			"claude": {
 				Command: "claude",
-				Args:    []string{"-p", PromptPlaceholder, "--permission-mode", "acceptEdits", "--allowedTools", "mcp__baton"},
+				Args: []string{"-p", PromptPlaceholder, "--permission-mode", "acceptEdits", "--allowedTools", "mcp__baton",
+					"--mcp-config", `{"mcpServers":{"baton":{"command":"{{baton}}","args":["mcp"]}}}`},
+				StreamJSON: true,
 			},
 			"codex": {
 				Command: "codex",
-				Args:    []string{"exec", "--sandbox", "workspace-write", "--skip-git-repo-check", PromptPlaceholder},
+				Args: []string{"exec", "--sandbox", "workspace-write", "--skip-git-repo-check",
+					"-c", `mcp_servers.baton.command="{{baton}}"`, "-c", `mcp_servers.baton.args=["mcp"]`,
+					// codex exec cannot ask a person, so it would cancel every tool call.
+					"-c", `mcp_servers.baton.default_tools_approval_mode="approve"`, PromptPlaceholder},
 			},
 			"gemini": {
 				Command: "gemini",
@@ -219,6 +238,14 @@ func (c Config) Validate() error {
 	case "", "stop", "handoff":
 	default:
 		return fmt.Errorf("on_error must be \"stop\" or \"handoff\", not %q", c.OnError)
+	}
+	switch c.Order {
+	case "", "chain", "headroom":
+	default:
+		return fmt.Errorf("order must be \"chain\" or \"headroom\", not %q", c.Order)
+	}
+	if c.WaitMinutes < 0 {
+		return fmt.Errorf("wait_minutes must be 0 or more, not %d", c.WaitMinutes)
 	}
 	return nil
 }

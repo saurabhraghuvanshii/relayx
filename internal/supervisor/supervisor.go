@@ -61,6 +61,25 @@ type Supervisor struct {
 	outMu sync.Mutex
 	// midLine is true when the agent's output so far does not end in a newline.
 	midLine bool
+	// sleep waits for d or until ctx ends; tests replace it.
+	sleep func(ctx context.Context, d time.Duration) error
+	// recent holds usage readings for a few seconds, so choosing an order and
+	// then checking the first agent does not read twice.
+	recent map[string]usage.Snapshot
+}
+
+// recentFor is how long a reading in recent is reused.
+const recentFor = 15 * time.Second
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // New returns a supervisor that prints to out.
@@ -73,6 +92,7 @@ func New(paths project.Paths, cfg config.Config, out io.Writer) *Supervisor {
 		LookPath: exec.LookPath,
 		minute:   time.Minute,
 		second:   time.Second,
+		sleep:    sleepCtx,
 	}
 }
 
@@ -123,13 +143,24 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 		fresh = true
 	}
 
+	if s.Cfg.Order == "headroom" {
+		s.orderByHeadroom(ctx)
+	}
 	start, err := s.startIndex(st, o.From, fresh)
 	if err != nil {
 		return Outcome{}, err
 	}
 	idx := s.nextAvailable(ctx, start)
+	if idx < 0 && !o.DryRun {
+		idx = s.waitForReset(ctx)
+	}
 	if idx < 0 {
-		s.reportResets(ctx)
+		if ctx.Err() != nil {
+			return Outcome{Status: state.StatusStopped}, errors.New("stopped while waiting for a limit to reset")
+		}
+		if o.DryRun || s.Cfg.WaitMinutes == 0 {
+			s.reportResets(ctx)
+		}
 		return Outcome{}, fmt.Errorf("no agent in the chain (%s) can start now: each is missing or at its limit. Run `baton agents` to see why", strings.Join(s.Cfg.Chain[start:], ", "))
 	}
 
@@ -191,6 +222,8 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 		}
 
 		res := s.runAgent(ctx, turn, name, agent, prompt, st.Session)
+		// Its quota has moved while it worked: never reuse the earlier reading.
+		delete(s.recent, name)
 		kind, reason := s.classify(ctx, name, agent, res)
 
 		switch kind {
@@ -208,6 +241,10 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 		}
 
 		next := s.nextAvailable(ctx, idx+1)
+		if next < 0 {
+			s.say("%s %s, and no agent is left in the chain", name, reason)
+			next = s.waitForReset(ctx)
+		}
 		h := state.Handoff{
 			From:    name,
 			Reason:  reason,
@@ -226,8 +263,13 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 			return out, err
 		}
 		if next < 0 {
-			s.say("%s %s, and no agent is left in the chain", name, reason)
-			s.reportResets(ctx)
+			if ctx.Err() != nil {
+				s.say("stopped. Run `baton run` to continue from the last checkpoint")
+				return s.finish(out, state.StatusStopped, nil)
+			}
+			if s.Cfg.WaitMinutes == 0 {
+				s.reportResets(ctx)
+			}
 			s.say("the task state is saved. Run `baton run` once a limit has reset")
 			return s.finish(out, state.StatusExhausted, errors.New("every agent in the chain is out of quota or unavailable"))
 		}
@@ -336,11 +378,97 @@ func ProbeFor(name string, agent config.Agent) usage.Probe {
 // readUsage reads an agent's quota and stores it in the state. ok is false
 // when the agent has no probe, the read failed, or the login reports nothing.
 func (s *Supervisor) readUsage(ctx context.Context, name string) (usage.Snapshot, bool) {
+	if snap, ok := s.recent[name]; ok && time.Since(snap.At) < recentFor {
+		return snap, snap.Available
+	}
 	snap, ok, err := s.fetchUsage(ctx, name)
 	if err != nil && ctx.Err() == nil {
 		s.say("could not read %s's usage (%v), carrying on without it", name, err)
 	}
+	if err == nil && ok {
+		if s.recent == nil {
+			s.recent = map[string]usage.Snapshot{}
+		}
+		snap.At = time.Now()
+		s.recent[name] = snap
+	}
 	return snap, ok
+}
+
+// orderByHeadroom reorders the chain for this run: most quota left first,
+// agents that report nothing after them in chain order, blocked ones last.
+func (s *Supervisor) orderByHeadroom(ctx context.Context) {
+	type entry struct {
+		name string
+		key  float64
+		text string
+	}
+	var list []entry
+	for i, name := range s.Cfg.Chain {
+		e := entry{name: name, key: 1000 + float64(i), text: "unknown"}
+		if _, err := s.LookPath(s.Cfg.Agents[name].Command); err == nil {
+			if snap, ok := s.readUsage(ctx, name); ok {
+				e.key, e.text = snap.WorstPercent(), usage.Percent(snap.WorstPercent())
+				if snap.Blocked {
+					e.key, e.text = 2000+float64(i), "blocked"
+				}
+			}
+		} else {
+			e.text = "not installed"
+		}
+		list = append(list, e)
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].key < list[j].key })
+	chain := make([]string, len(list))
+	parts := make([]string, len(list))
+	for i, e := range list {
+		chain[i] = e.name
+		parts[i] = fmt.Sprintf("%s (%s)", e.name, e.text)
+	}
+	s.Cfg.Chain = chain
+	s.say("order by headroom: %s", strings.Join(parts, ", "))
+}
+
+// waitForReset waits, up to wait_minutes, for the first agent whose limit
+// resets, and returns its chain position. -1 when waiting is off, no reset
+// time is known in time, or ctx ends.
+func (s *Supervisor) waitForReset(ctx context.Context) int {
+	if s.Cfg.WaitMinutes <= 0 {
+		return -1
+	}
+	deadline := time.Now().Add(time.Duration(s.Cfg.WaitMinutes) * s.minute)
+	for {
+		who, at, ok := s.reportResets(ctx)
+		if !ok {
+			s.say("no reset time is known, so there is nothing to wait for")
+			return -1
+		}
+		if at.After(deadline) {
+			s.say("%s resets at %s, later than wait_minutes (%d) allows", who, usage.When(at, time.Now()), s.Cfg.WaitMinutes)
+			return -1
+		}
+		target := at.Add(s.minute)
+		if !target.After(time.Now()) {
+			// The reset has passed but the agent still reads as full: look
+			// again in a few minutes.
+			target = time.Now().Add(5 * s.minute)
+		}
+		if target.After(deadline) {
+			target = deadline
+		}
+		s.say("waiting until %s for %s's limit to reset. Ctrl+C stops and keeps the task", usage.When(target, time.Now()), who)
+		if err := s.sleep(ctx, time.Until(target)); err != nil {
+			return -1
+		}
+		s.recent = nil
+		if i := s.nextAvailable(ctx, 0); i >= 0 {
+			return i
+		}
+		if !time.Now().Before(deadline) {
+			s.say("waited %d minutes and no agent is free yet", s.Cfg.WaitMinutes)
+			return -1
+		}
+	}
 }
 
 // fetchUsage is readUsage without the printing, for use off the main goroutine.
@@ -390,8 +518,8 @@ func overLimit(snap usage.Snapshot, at float64) (bool, string) {
 }
 
 // reportResets reads every agent in the chain and says when each can work
-// again, soonest first.
-func (s *Supervisor) reportResets(ctx context.Context) {
+// again, soonest first. It returns the first one back, when one is known.
+func (s *Supervisor) reportResets(ctx context.Context) (string, time.Time, bool) {
 	type reset struct {
 		name string
 		at   time.Time
@@ -429,9 +557,11 @@ func (s *Supervisor) reportResets(ctx context.Context) {
 	if len(unknown) > 0 {
 		s.say("  reset time not reported for: %s", strings.Join(unknown, ", "))
 	}
-	if len(known) > 0 {
-		s.say("the first back is %s, at %s", known[0].name, usage.When(known[0].at, now))
+	if len(known) == 0 {
+		return "", time.Time{}, false
 	}
+	s.say("the first back is %s, at %s", known[0].name, usage.When(known[0].at, now))
+	return known[0].name, known[0].at, true
 }
 
 type runResult struct {
@@ -452,6 +582,9 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	os.WriteFile(promptFile, []byte(prompt), 0o644)
 
 	argv, viaStdin := buildArgs(agent, prompt, promptFile)
+	if agent.StreamJSON {
+		argv = withFlags(argv, streamFlags)
+	}
 	path, err := s.LookPath(agent.Command)
 	if err != nil {
 		return runResult{startErr: err, exitCode: -1}
@@ -462,7 +595,7 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	for k, v := range agent.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
-	if viaStdin {
+	if viaStdin && !agent.StreamJSON {
 		cmd.Stdin = strings.NewReader(prompt)
 	}
 	logFile, _ := os.Create(base + ".log")
@@ -475,16 +608,63 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	}
 	cap := newCapture(s.Cfg.TailLines, terminal{s}, logSink)
 	cmd.Stdout, cmd.Stderr = cap, cap
+
+	// In stream mode stdout carries JSON events: they go through a pipe to a
+	// reader that renders them into cap. The raw events are kept beside the log.
+	var st *stream
+	var events *io.PipeWriter
+	readDone := make(chan struct{})
+	if agent.StreamJSON {
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			return runResult{startErr: err, exitCode: -1}
+		}
+		st = newStream(stdin)
+		var pr *io.PipeReader
+		pr, events = io.Pipe()
+		cmd.Stdout = events
+		raw, _ := os.Create(base + ".jsonl")
+		if raw != nil {
+			defer raw.Close()
+		}
+		go func() {
+			defer close(readDone)
+			var rawSink io.Writer
+			if raw != nil {
+				rawSink = raw
+			}
+			st.read(pr, cap, rawSink)
+			io.Copy(io.Discard, pr)
+		}()
+	} else {
+		close(readDone)
+	}
 	// Helpers the agent started may keep its output open after it exits.
 	cmd.WaitDelay = 5 * time.Second
 	proc.Isolate(cmd)
 
 	began := time.Now()
 	if err := cmd.Start(); err != nil {
+		if events != nil {
+			events.Close()
+		}
 		return runResult{startErr: err, exitCode: -1}
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	var results <-chan streamResult
+	var limits <-chan usage.Snapshot
+	if st != nil {
+		st.send(userMessage(prompt))
+		results, limits = st.results, st.limits
+	}
+	// halt stops the agent: softly when it can be asked to checkpoint first.
+	halt := func(why string) error {
+		if st != nil {
+			return s.softStop(st, cmd, done, why)
+		}
+		return s.stop(cmd, done)
+	}
 
 	var budget <-chan time.Time
 	if agent.MaxMinutes > 0 {
@@ -519,7 +699,7 @@ wait:
 		case <-budget:
 			res.overBudget = true
 			s.say("%s reached its time budget of %d minutes, asking it to stop", name, agent.MaxMinutes)
-			waitErr = s.stop(cmd, done)
+			waitErr = halt("your time budget is used up")
 			break wait
 		case <-ctx.Done():
 			s.say("interrupt received, asking %s to stop", name)
@@ -541,15 +721,85 @@ wait:
 			if over, why := overLimit(r.snap, u.HandoffAt); over {
 				res.overUsage = why
 				s.say("%s %s, asking it to stop", name, why)
-				waitErr = s.stop(cmd, done)
+				waitErr = halt("you are near your usage limit")
+				break wait
+			}
+		case r := <-results:
+			// The turn is over: closing stdin lets the agent exit.
+			st.last = r
+			st.close()
+		case snap := <-limits:
+			if over, why := overLimit(snap, u.HandoffAt); over && u.HandoffAt > 0 {
+				res.overUsage = why
+				s.say("%s %s, asking it to stop", name, why)
+				if snap.Blocked {
+					// Out already: it cannot write a checkpoint.
+					st.close()
+					waitErr = s.stop(cmd, done)
+				} else {
+					waitErr = halt("you are near your usage limit")
+				}
 				break wait
 			}
 		}
 	}
+	if events != nil {
+		events.Close()
+	}
+	<-readDone
 	res.duration = time.Since(began)
 	res.tail = cap.Tail()
 	res.exitCode = exitCode(waitErr)
+	// A stream agent exits 0 even when its turn failed; the turn says so.
+	if st != nil && res.exitCode == 0 && st.last.isError && res.overUsage == "" && !res.overBudget {
+		res.exitCode = 1
+	}
 	return res
+}
+
+// softStop interrupts a stream agent's turn, asks it to write a checkpoint,
+// waits for that turn, then lets it exit. It falls back to stop on timeouts.
+func (s *Supervisor) softStop(st *stream, cmd *exec.Cmd, done <-chan error, why string) error {
+	// next waits for the agent's next turn to end. exited reports that the
+	// agent ended on its own instead.
+	next := func(d time.Duration) (exited bool, err error) {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case r := <-st.results:
+			st.last = r
+			return false, nil
+		case err := <-done:
+			return true, err
+		case <-t.C:
+			return false, errSoftTimeout
+		}
+	}
+	if !st.isClosed() {
+		st.send(map[string]any{"type": "control_request", "request_id": "baton-stop", "request": map[string]any{"subtype": "interrupt"}})
+		if exited, err := next(15 * s.second); exited {
+			return err
+		}
+		st.send(userMessage(fmt.Sprintf(stopMessage, why)))
+		exited, err := next(time.Duration(checkpointSeconds) * s.second)
+		if exited {
+			return err
+		}
+		if err == nil {
+			s.say("checkpoint written, stopping")
+		}
+	}
+	st.close()
+	grace := time.Duration(s.Cfg.GraceSeconds) * time.Second
+	if grace <= 0 {
+		grace = time.Second
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(grace):
+		return s.stop(cmd, done)
+	}
 }
 
 // stop interrupts the agent, gives it the grace period, then kills it.
@@ -626,7 +876,7 @@ func (s *Supervisor) classify(ctx context.Context, name string, agent config.Age
 // buildArgs fills the placeholders in an agent's arguments. It reports whether
 // the prompt goes to standard input instead.
 func buildArgs(agent config.Agent, prompt, promptFile string) ([]string, bool) {
-	viaStdin := agent.PromptVia == "stdin"
+	viaStdin := agent.PromptVia == "stdin" || agent.StreamJSON
 	argv := make([]string, 0, len(agent.Args))
 	for _, a := range agent.Args {
 		if viaStdin && a == config.PromptPlaceholder {
@@ -634,9 +884,46 @@ func buildArgs(agent config.Agent, prompt, promptFile string) ([]string, bool) {
 		}
 		a = strings.ReplaceAll(a, config.PromptPlaceholder, prompt)
 		a = strings.ReplaceAll(a, config.PromptFilePlaceholder, promptFile)
+		a = strings.ReplaceAll(a, config.BatonPlaceholder, selfPath())
 		argv = append(argv, a)
 	}
 	return argv, viaStdin
+}
+
+// selfPath is the running baton binary with forward slashes, which every OS
+// accepts and which need no escaping inside JSON or TOML strings.
+func selfPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "baton"
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return filepath.ToSlash(exe)
+}
+
+// withFlags appends each flag of extra (with its value) that argv lacks.
+func withFlags(argv, extra []string) []string {
+	have := map[string]bool{}
+	for _, a := range argv {
+		have[a] = true
+	}
+	out := append([]string(nil), argv...)
+	for i := 0; i < len(extra); i++ {
+		flag := extra[i]
+		hasValue := i+1 < len(extra) && !strings.HasPrefix(extra[i+1], "--")
+		if !have[flag] {
+			out = append(out, flag)
+			if hasValue {
+				out = append(out, extra[i+1])
+			}
+		}
+		if hasValue {
+			i++
+		}
+	}
+	return out
 }
 
 // quoteArgs renders arguments for display, with the prompt shortened.

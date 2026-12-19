@@ -209,7 +209,7 @@ Next: write main_test.go for /health
     <div class="wrap">
       <h2 class="sec-title">The tools agents get</h2>
       <div class="sec-body">
-        <p class="prose-line">baton is an MCP server as well as a command. <code>baton connect</code> registers it with each agent. Descriptions and replies are short on purpose, because every agent pays for them in tokens.</p>
+        <p class="prose-line">baton is an MCP server as well as a command. <code>baton run</code> hands it to Claude Code and Codex itself; <code>baton connect</code> registers it with Gemini CLI and Cursor. Descriptions and replies are short on purpose, because every agent pays for them in tokens.</p>
         <div class="table-scroll">
           <table class="tools">
             <thead>
@@ -226,6 +226,7 @@ Next: write main_test.go for /health
               <tr><th scope="row"><code>baton_note</code></th><td>Saves a project fact that would otherwise be rediscovered.</td></tr>
               <tr><th scope="row"><code>baton_set_goal</code></th><td>Sets the goal when the task changes.</td></tr>
               <tr><th scope="row"><code>baton_handoff</code></th><td>Asks to be replaced by the next agent.</td></tr>
+              <tr><th scope="row"><code>baton_map</code></th><td>Gets the repository layout in a few lines instead of listing the tree.</td></tr>
             </tbody>
           </table>
         </div>
@@ -260,8 +261,8 @@ Next: write main_test.go for /health
             <div class="cmd"><pre tabindex="0"><code>baton init</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
           <li>
-            <h3>Give your agents the tools</h3>
-            <div class="cmd"><pre tabindex="0"><code>baton connect claude codex gemini</code></pre><button type="button" class="copy">Copy</button></div>
+            <h3>Only for Gemini CLI or Cursor: give them the tools</h3>
+            <div class="cmd"><pre tabindex="0"><code>baton connect gemini cursor</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
           <li>
             <h3>Start a task</h3>
@@ -280,7 +281,7 @@ Next: write main_test.go for /health
         <dl class="facts">
           <div><dt>Interactive sessions</dt><dd><code>baton run</code> starts agents in their non-interactive mode. Driving interactive sessions through Agent Client Protocol comes next.</dd></div>
           <div><dt>Quota for Gemini CLI and Cursor</dt><dd>Only Claude Code and Codex report their usage. For the others the switch happens when a limit is hit.</dd></div>
-          <div><dt>A soft stop</dt><dd>An agent over its threshold is interrupted. The next one continues from the last checkpoint, which agents write as they go.</dd></div>
+          <div><dt>A soft stop for every agent</dt><dd>Claude Code is asked for a checkpoint before it stops. Codex, Gemini CLI and Cursor are interrupted, and the next agent continues from the last checkpoint they wrote.</dd></div>
           <div><dt>A guarantee on wording</dt><dd>Limit detection reads each agent's own error text. If an agent changes it, you add a pattern to the config.</dd></div>
         </dl>
       </div>

@@ -30,7 +30,7 @@ runs out of quota, without the next one re-reading the project.
 
 Usage:
   baton init                 set up baton in this project
-  baton connect [agent...]   register the baton MCP server with your agents
+  baton connect [agent...]   register the baton MCP server (Gemini, Cursor, by hand)
   baton run "task"           work on a task, switching agents on a limit
   baton run                  continue the current task
   baton status               show the task state
@@ -173,7 +173,7 @@ func cmdInit(args []string, out io.Writer) error {
 	fmt.Fprint(out, `
 Next:
   1. baton agents            check which agents baton can find
-  2. baton connect claude    give each agent the baton tools (see `+"`baton connect`"+` for the others)
+  2. baton connect gemini    only for Gemini CLI or Cursor: Claude and Codex get the tools from baton run
   3. baton run "your task"
 `)
 	return nil

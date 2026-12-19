@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,5 +200,18 @@ func TestBatchGetsOneArrayBack(t *testing.T) {
 	var replies []reply
 	if err := json.Unmarshal(out.Bytes(), &replies); err != nil || len(replies) != 2 {
 		t.Fatalf("want an array of 2 replies, got %s", out.String())
+	}
+}
+
+func TestMapDescribesTheProject(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".baton"), 0o755)
+	os.MkdirAll(filepath.Join(root, "src"), 0o755)
+	os.WriteFile(filepath.Join(root, "README.md"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "src", "a.go"), []byte("x"), 0o644)
+	srv := &Server{Store: state.NewStore(filepath.Join(root, ".baton", "state.json")), Version: "test"}
+	got, isErr := text(t, talk(t, srv, call(1, "baton_map", `{}`))[0])
+	if isErr || !strings.Contains(got, "2 files") || !strings.Contains(got, "./ README.md") || !strings.Contains(got, "src/ 1") {
+		t.Errorf("map = %q", got)
 	}
 }

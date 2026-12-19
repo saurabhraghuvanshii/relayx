@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	"github.com/saurabhraghuvanshii/baton/internal/repomap"
 	"github.com/saurabhraghuvanshii/baton/internal/state"
 )
 
@@ -41,6 +43,15 @@ var tools = []tool{
 				return "", err
 			}
 			return state.Brief(st, state.DefaultBrief), nil
+		},
+	},
+	{
+		name:        "baton_map",
+		description: "Repository layout in a few lines: file kinds, top-level files, folders with sizes. Use instead of listing the tree.",
+		schema:      object(nil, map[string]any{}),
+		run: func(s *Server, _ json.RawMessage) (string, error) {
+			// The state file lives at <root>/.baton/state.json.
+			return repomap.Map(filepath.Dir(filepath.Dir(s.Store.Path))), nil
 		},
 	},
 	{

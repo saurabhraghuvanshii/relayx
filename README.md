@@ -73,8 +73,12 @@ baton agents
 ```
 
 ```bash
-baton connect claude cursor gemini codex
+baton connect gemini cursor
 ```
+
+`baton run` hands Claude Code and Codex the baton tools itself, on their
+command line, so they need no setup. Gemini CLI and Cursor read MCP servers
+only from files, which `baton connect` writes.
 
 ```bash
 baton run "your task"
@@ -83,7 +87,7 @@ baton run "your task"
 | Command | What it does |
 |---|---|
 | `baton init [--chain claude,codex]` | Creates `.baton/` with a config you can edit |
-| `baton connect [agent...]` | Registers the baton MCP server with your agents |
+| `baton connect [agent...]` | Registers the baton MCP server with an agent, for Gemini CLI, Cursor, or working by hand |
 | `baton run "task"` | Works on a task, switching agents on a limit |
 | `baton run` | Continues the current task |
 | `baton run --dry-run "task"` | Shows the command and prompt without starting anything |
@@ -138,6 +142,7 @@ the new one: "call baton_brief and continue".
 | `baton_fail` | Record an approach that did not work |
 | `baton_note` | Save a project fact the next agent would have to rediscover |
 | `baton_handoff` | Ask to be replaced by the next agent |
+| `baton_map` | Get the repository layout in a few lines instead of listing the tree |
 
 ## Configuration
 
@@ -149,10 +154,14 @@ the new one: "call baton_brief and continue".
   "agents": {
     "claude": {
       "command": "claude",
-      "args": ["-p", "{{prompt}}", "--permission-mode", "acceptEdits", "--allowedTools", "mcp__baton"],
+      "args": ["-p", "{{prompt}}", "--permission-mode", "acceptEdits", "--allowedTools", "mcp__baton",
+               "--mcp-config", "{\"mcpServers\":{\"baton\":{\"command\":\"{{baton}}\",\"args\":[\"mcp\"]}}}"],
+      "stream_json": true,
       "max_minutes": 0
     }
   },
+  "order": "chain",
+  "wait_minutes": 0,
   "on_error": "stop"
 }
 ```
@@ -160,7 +169,19 @@ the new one: "call baton_brief and continue".
 - `chain` is the order agents take over.
 - `args` is how the agent is started without a person at the keyboard.
   `{{prompt}}` is replaced by the prompt and `{{prompt_file}}` by the path of a
-  file that holds it. Set `"prompt_via": "stdin"` to pipe the prompt instead.
+  file that holds it, and `{{baton}}` by the full path of baton itself (so
+  agents can start the baton MCP server even when baton is not on `PATH`).
+  Set `"prompt_via": "stdin"` to pipe the prompt instead.
+- `stream_json` (Claude Code only, on by default) talks to the agent over its
+  two-way `stream-json` channel. baton shows its replies and tool calls, sees
+  its usage after every reply, and stops it softly: it interrupts the turn,
+  asks for a checkpoint, and waits up to 90 seconds for it before ending.
+- `order` is `chain` (always start with the first agent) or `headroom` (start
+  with the agent that has the most quota left; agents that report nothing
+  come after, in chain order).
+- `wait_minutes` lets a run wait for the first limit to reset when every agent
+  is out, then carry on. baton prints when it will resume; Ctrl+C stops the
+  wait and keeps the task. 0, the default, ends the run instead.
 - `max_minutes` stops an agent after that much time and hands the task on.
 - `strong_limit_patterns` and `weak_limit_patterns` are the regular expressions
   that recognise a limit. A strong pattern counts whatever the exit code; a
@@ -200,9 +221,10 @@ them before your first run and tighten or loosen them to suit you.
   mode. Driving interactive sessions through Agent Client Protocol is next.
 - **Read quota for Gemini CLI and Cursor.** Only Claude Code and Codex report
   usage. For the others the switch happens when the limit is hit.
-- **Stop softly.** An agent over its threshold is interrupted like one over its
-  time budget. The next agent continues from the last checkpoint, so agents
-  should checkpoint as they go (the baton tools ask them to).
+- **Stop Codex, Gemini CLI and Cursor softly.** Only Claude Code is asked for a
+  checkpoint before it stops. The others are interrupted, and the next agent
+  continues from their last checkpoint, which the baton tools ask them to
+  write as they go.
 - **Guarantee the patterns.** Limit detection reads the agent's own error text.
   If an agent changes its wording, add a pattern to the config.
 - **Cursor.** A `cursor` agent is defined but is the least tested of the four.

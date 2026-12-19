@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -73,9 +74,61 @@ func fakeAgent(part string) int {
 	case "sleep":
 		time.Sleep(30 * time.Second)
 		return 0
+	case "stream-ok", "stream-soft", "stream-error", "stream-deaf":
+		return fakeStreamAgent(part, store)
 	}
 	fmt.Println("unknown part", part)
 	return 99
+}
+
+// fakeStreamAgent speaks Claude Code's stream-json protocol.
+func fakeStreamAgent(part string, store *state.Store) int {
+	in := bufio.NewScanner(os.Stdin)
+	emit := func(v string) { fmt.Println(v) }
+	if !in.Scan() || !strings.Contains(in.Text(), `"type":"user"`) {
+		fmt.Println("expected the prompt as a user message")
+		return 2
+	}
+	emit(`{"type":"system","subtype":"init"}`)
+	emit(`{"type":"assistant","message":{"content":[{"type":"text","text":"Looking at the code."},{"type":"tool_use","name":"Bash","input":{"command":"go test ./..."}}]}}`)
+	switch part {
+	case "stream-ok":
+		emit(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"seven_day":{"utilization":0.2,"resetsAt":1798110000,"status":"allowed"}}}}`)
+		emit(`{"type":"result","subtype":"success","is_error":false,"result":"All done."}`)
+	case "stream-error":
+		emit(`{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1798110000"}`)
+	case "stream-soft", "stream-deaf":
+		emit(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","unifiedWindows":{"five_hour":{"utilization":0.95,"resetsAt":1798110000,"status":"allowed_warning"}}}}`)
+		if part == "stream-deaf" {
+			time.Sleep(30 * time.Second)
+			return 0
+		}
+		for in.Scan() {
+			line := in.Text()
+			switch {
+			case strings.Contains(line, `"interrupt"`):
+				emit(`{"type":"control_response","response":{"subtype":"success","request_id":"baton-stop"}}`)
+				emit(`{"type":"result","subtype":"error_during_execution","is_error":true}`)
+			case strings.Contains(line, "Stop now"):
+				store.Update(func(s *state.State) error {
+					s.Checkpoint = &state.Checkpoint{Summary: "half done, stopped cleanly", By: os.Getenv("BATON_AGENT")}
+					return nil
+				})
+				emit(`{"type":"assistant","message":{"content":[{"type":"text","text":"Checkpoint written."}]}}`)
+				emit(`{"type":"result","subtype":"success","is_error":false,"result":"Checkpoint written."}`)
+			}
+		}
+		return 0
+	}
+	for in.Scan() {
+	}
+	return 0
+}
+
+func (f *fixture) stream(agent string) {
+	a := f.sup.Cfg.Agents[agent]
+	a.StreamJSON = true
+	f.sup.Cfg.Agents[agent] = a
 }
 
 type fixture struct {
@@ -451,5 +504,143 @@ func TestDryRunStoresNoUsage(t *testing.T) {
 	}
 	if p.count() != 1 || len(f.state().Usage) != 0 {
 		t.Errorf("reads = %d, stored = %+v", p.count(), f.state().Usage)
+	}
+}
+
+func TestHeadroomOrderStartsWithTheEmptiestAgent(t *testing.T) {
+	f := setup(t, "ok", "ok", "ok")
+	f.sup.Cfg.Order = "headroom"
+	f.sup.Probes = map[string]usage.Probe{
+		"a1": &fakeProbe{reads: []float64{80}},
+		"a2": &fakeProbe{reads: []float64{40}, block: true},
+		"a3": &fakeProbe{reads: []float64{20}},
+	}
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Agent != "a3" {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	if !strings.Contains(f.out.String(), "order by headroom: a3 (20%), a1 (80%), a2 (blocked)") {
+		t.Errorf("want the order explained\n%s", f.out)
+	}
+	// One read per agent: choosing the order and checking a3 share it.
+	if n := f.sup.Probes["a3"].(*fakeProbe).count(); n != 1 {
+		t.Errorf("a3 read %d times", n)
+	}
+}
+
+func TestWaitsForTheFirstResetThenCarriesOn(t *testing.T) {
+	f := setup(t, "limit", "ok")
+	f.sup.Cfg.WaitMinutes = 120
+	// a2 reads 99% (skipped, resets in 99 minutes) until the wait, then 5%.
+	a2 := &fakeProbe{reads: []float64{99, 99, 5}}
+	f.sup.Probes = map[string]usage.Probe{"a1": &fakeProbe{reads: []float64{10, 100}}, "a2": a2}
+	var slept time.Duration
+	f.sup.sleep = func(ctx context.Context, d time.Duration) error { slept = d; return nil }
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Status != state.StatusDone || res.Agent != "a2" {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	if slept < 95*time.Minute || slept > 101*time.Minute {
+		t.Errorf("slept %v, want about 100 minutes", slept)
+	}
+	if !strings.Contains(f.out.String(), "waiting until") {
+		t.Errorf("want the wait announced\n%s", f.out)
+	}
+	if st := f.state(); st.Handoffs[0].To != "a2" {
+		t.Errorf("handoff = %+v", st.Handoffs[0])
+	}
+}
+
+func TestDoesNotWaitPastWaitMinutes(t *testing.T) {
+	f := setup(t, "limit", "ok")
+	f.sup.Cfg.WaitMinutes = 30
+	f.sup.Probes = map[string]usage.Probe{"a1": &fakeProbe{reads: []float64{10, 100}}, "a2": &fakeProbe{reads: []float64{99}}}
+	f.sup.sleep = func(context.Context, time.Duration) error { t.Error("should not sleep"); return nil }
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err == nil || res.Status != state.StatusExhausted {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	if !strings.Contains(f.out.String(), "later than wait_minutes (30) allows") {
+		t.Errorf("want the reason\n%s", f.out)
+	}
+}
+
+func TestInterruptWhileWaitingKeepsTheTask(t *testing.T) {
+	f := setup(t, "limit", "ok")
+	f.sup.Cfg.WaitMinutes = 120
+	f.sup.Probes = map[string]usage.Probe{"a1": &fakeProbe{reads: []float64{10, 100}}, "a2": &fakeProbe{reads: []float64{99}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	f.sup.sleep = func(context.Context, time.Duration) error { cancel(); return context.Canceled }
+	res, _ := f.sup.Run(ctx, Options{Task: "t"})
+	if res.Status != state.StatusStopped || f.state().Goal != "t" {
+		t.Fatalf("outcome = %+v\n%s", res, f.out)
+	}
+}
+
+func TestStreamAgentOutputIsRendered(t *testing.T) {
+	f := setup(t, "stream-ok")
+	f.stream("a1")
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Status != state.StatusDone {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	out := f.out.String()
+	for _, want := range []string{"Looking at the code.", "  > Bash: go test ./..."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, `"type"`) {
+		t.Errorf("raw JSON reached the terminal\n%s", out)
+	}
+}
+
+func TestStreamSoftStopAsksForACheckpoint(t *testing.T) {
+	f := setup(t, "stream-soft", "ok")
+	f.stream("a1")
+	f.sup.second = 10 * time.Millisecond
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Agent != "a2" || res.Handoffs != 1 {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	st := f.state()
+	if st.Checkpoint == nil || st.Checkpoint.Summary != "half done, stopped cleanly" || st.Checkpoint.By != "a1" {
+		t.Errorf("checkpoint = %+v\n%s", st.Checkpoint, f.out)
+	}
+	if !strings.Contains(st.Handoffs[0].Reason, "reached 95% of its session limit") {
+		t.Errorf("reason = %q", st.Handoffs[0].Reason)
+	}
+	if !strings.Contains(f.out.String(), "checkpoint written, stopping") {
+		t.Errorf("want the soft stop reported\n%s", f.out)
+	}
+}
+
+func TestStreamAgentThatIgnoresTheStopIsKilled(t *testing.T) {
+	f := setup(t, "stream-deaf", "ok")
+	f.stream("a1")
+	f.sup.second = 10 * time.Millisecond
+	began := time.Now()
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Agent != "a2" {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+	if time.Since(began) > 15*time.Second {
+		t.Errorf("took %v", time.Since(began))
+	}
+}
+
+func TestStreamErrorResultIsALimit(t *testing.T) {
+	f := setup(t, "stream-error", "ok")
+	f.stream("a1")
+	res, err := f.sup.Run(context.Background(), Options{Task: "t"})
+	if err != nil || res.Agent != "a2" || !strings.Contains(f.state().Handoffs[0].Reason, "usage or rate limit") {
+		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
+	}
+}
+
+func TestWithFlagsAddsOnlyMissingOnes(t *testing.T) {
+	got := withFlags([]string{"-p", "--verbose"}, streamFlags)
+	if strings.Join(got, " ") != "-p --verbose --input-format stream-json --output-format stream-json" {
+		t.Errorf("got %v", got)
 	}
 }
