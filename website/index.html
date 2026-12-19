@@ -24,6 +24,7 @@
       <span>relayx</span>
     </a>
     <nav class="nav" aria-label="Sections">
+      <a href="#demo">Demo</a>
       <a href="#parts">How it works</a>
       <a href="#brief">The brief</a>
       <a href="#tools">Tools</a>
@@ -45,6 +46,20 @@
           <a class="btn" href="https://github.com/saurabhraghuvanshii/relayx">View the source</a>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section class="band" id="demo" aria-labelledby="demo-title">
+    <div class="wrap wrap-full">
+      <figure class="frame fig">
+        <div class="fig-head">
+          <h2 id="demo-title" class="fig-title">Watch a real handoff, Claude to Codex</h2>
+        </div>
+        <video class="demo-video" controls preload="none" playsinline poster="demo-poster.jpg" src="demo.mp4">
+          <a href="demo.mp4">Download the demo video (MP4)</a>
+        </video>
+        <figcaption><b>Demo, 3 minutes.</b> Setup, preferences and a real run on Claude and Codex subscriptions: Claude starts a blog site, relayx stops it, Codex finishes from the brief. For the demo, Claude was given a 1-minute time budget to stand in for its quota limit.</figcaption>
+      </figure>
     </div>
   </section>
 
@@ -254,8 +269,8 @@ Next: write main_test.go for /health
         <ol class="steps">
           <li>
             <h3>Install</h3>
-            <div class="cmd"><pre tabindex="0"><code>curl -fsSL "https://github.com/saurabhraghuvanshii/relayx/releases/latest/download/relayx_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar -xz relayx &amp;&amp; sudo mv relayx /usr/local/bin/</code></pre><button type="button" class="copy">Copy</button></div>
-            <p class="fine">Windows: get the zip from the <a href="https://github.com/saurabhraghuvanshii/relayx/releases">releases page</a>. With Go: <code>go install github.com/saurabhraghuvanshii/relayx/cmd/relayx@latest</code></p>
+            <div class="cmd"><pre tabindex="0"><code>curl -fsSL https://saurabhraghuvanshii.github.io/relayx/install.sh | sh</code></pre><button type="button" class="copy">Copy</button></div>
+            <p class="fine">Linux and macOS. It checks the download against <code>checksums.txt</code> and installs to <code>/usr/local/bin</code> or <code>~/.local/bin</code>. Windows: get the zip from the <a href="https://github.com/saurabhraghuvanshii/relayx/releases">releases page</a>. With Go: <code>go install github.com/saurabhraghuvanshii/relayx/cmd/relayx@latest</code></p>
           </li>
           <li>
             <h3>Set up your project</h3>

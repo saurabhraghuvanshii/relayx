@@ -262,3 +262,16 @@ func TestNoteWithKeepGoesToProjectMemory(t *testing.T) {
 		t.Fatalf("memory = %+v, notes = %+v", st.Memory, st.Notes)
 	}
 }
+
+func TestWriterIsTheRunningAgentWhenTheEnvironmentIsLost(t *testing.T) {
+	srv := newServer(t)
+	srv.Store.Update(func(st *state.State) error { st.Status, st.Active = state.StatusRunning, "codex"; return nil })
+	talk(t, srv,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"codex-mcp-client"}}}`,
+		call(2, "relayx_checkpoint", `{"summary":"done"}`),
+	)
+	st, _ := srv.Store.Load()
+	if st.Checkpoint == nil || st.Checkpoint.By != "codex" {
+		t.Fatalf("checkpoint = %+v", st.Checkpoint)
+	}
+}

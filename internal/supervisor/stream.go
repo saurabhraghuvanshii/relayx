@@ -68,7 +68,7 @@ func newProto(name, root string) proto {
 	case "acp":
 		return &acp{root: root}
 	}
-	return claudeStream{}
+	return claudeStream{root: root}
 }
 
 func (st *stream) begin(prompt string) { st.p.begin(st, prompt) }
@@ -147,14 +147,16 @@ func (st *stream) read(r io.Reader, out io.Writer, raw io.Writer) {
 
 // ---- Claude Code stream-json ----
 
-type claudeStream struct{}
+// claudeStream speaks Claude Code's stream-json. root is the project folder,
+// so file paths in tool calls are shown relative to it.
+type claudeStream struct{ root string }
 
 func (claudeStream) begin(st *stream, prompt string) { st.send(userMessage(prompt)) }
 func (claudeStream) say(st *stream, text string)     { st.send(userMessage(text)) }
 func (claudeStream) interrupt(st *stream) {
 	st.send(map[string]any{"type": "control_request", "request_id": "relayx-stop", "request": map[string]any{"subtype": "interrupt"}})
 }
-func (claudeStream) handle(st *stream, line []byte, out io.Writer) { st.render(line, out) }
+func (c claudeStream) handle(st *stream, line []byte, out io.Writer) { st.render(line, out, c.root) }
 
 func userMessage(text string) map[string]any {
 	return map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}}
@@ -185,10 +187,25 @@ type event struct {
 	} `json:"rate_limit_info"`
 }
 
-func (st *stream) render(line []byte, out io.Writer) {
-	var ev event
-	if json.Unmarshal(line, &ev) != nil || ev.Type == "" {
+func (st *stream) render(line []byte, out io.Writer, root string) {
+	// Read the type first: events differ in shape (a "message" is an object
+	// in one and a string in another), and an event this code does not know
+	// must never be printed as raw JSON.
+	var head struct {
+		Type     string `json:"type"`
+		Subtype  string `json:"subtype"`
+		ToolName string `json:"tool_name"`
+	}
+	if json.Unmarshal(line, &head) != nil || head.Type == "" {
 		out.Write(line) // not an event: pass it through
+		return
+	}
+	if head.Type == "system" && head.Subtype == "permission_denied" {
+		fmt.Fprintf(out, "  > %s: not allowed, skipped\n", toolName(head.ToolName))
+		return
+	}
+	var ev event
+	if json.Unmarshal(line, &ev) != nil {
 		return
 	}
 	switch ev.Type {
@@ -203,7 +220,7 @@ func (st *stream) render(line []byte, out io.Writer) {
 					fmt.Fprintln(out, t)
 				}
 			case "tool_use":
-				fmt.Fprintf(out, "  > %s%s\n", c.Name, toolHint(c.Input))
+				fmt.Fprintf(out, "  > %s%s\n", toolName(c.Name), toolHint(c.Input, root))
 			}
 		}
 	case "result":
@@ -256,17 +273,31 @@ func windowLabel(key string) string {
 	return strings.ReplaceAll(key, "_", " ")
 }
 
-// toolHint is a short view of a tool call's input: its command, path or pattern.
-func toolHint(input json.RawMessage) string {
+// toolHint is a short view of a tool call's input: its command, path or
+// pattern. Paths inside root are shown relative to it.
+func toolHint(input json.RawMessage, root string) string {
 	var in map[string]any
 	if json.Unmarshal(input, &in) != nil {
 		return ""
 	}
 	for _, k := range []string{"command", "file_path", "path", "pattern", "url", "description"} {
 		if v, ok := in[k].(string); ok && v != "" {
+			if k == "file_path" || k == "path" {
+				v = relTo(root, v)
+			}
 			v = strings.Join(strings.Fields(v), " ")
 			return ": " + clip(v, 100)
 		}
 	}
 	return ""
+}
+
+// toolName drops the MCP prefix: mcp__relayx__relayx_brief is relayx_brief.
+func toolName(name string) string {
+	if strings.HasPrefix(name, "mcp__") {
+		if i := strings.LastIndex(name, "__"); i > len("mcp_") {
+			return name[i+2:]
+		}
+	}
+	return name
 }

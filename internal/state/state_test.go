@@ -180,3 +180,15 @@ func TestBriefQuotaLineForIncomingAgent(t *testing.T) {
 		t.Errorf("no reading for gemini: want no quota line\n%s", b)
 	}
 }
+
+func TestRestatingThePlanKeepsFinishedSteps(t *testing.T) {
+	s := New()
+	s.SetPlan([]string{"write style.css", "write index.html", "write posts"})
+	s.UpdateStep(1, Done, "")
+	s.UpdateStep(2, Doing, "")
+	s.SetPlan([]string{"Write style.css", "write index.html", "check links"})
+	got := []string{s.Plan[0].Status, s.Plan[1].Status, s.Plan[2].Status}
+	if got[0] != Done || got[1] != Doing || got[2] != Todo {
+		t.Errorf("statuses = %v", got)
+	}
+}

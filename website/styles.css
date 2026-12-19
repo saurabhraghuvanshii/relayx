@@ -219,6 +219,9 @@ code, pre { font-family: var(--mono); font-size: 0.875em; }
   padding: 16px 24px;
   border-bottom: 1px solid var(--ink);
 }
+.fine code { overflow-wrap: anywhere; }
+.demo-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--paper); }
+
 .fig-title { font-size: 1.125rem; font-weight: 620; font-stretch: 114%; letter-spacing: -0.005em; line-height: 1.3; }
 .fig-controls { display: flex; align-items: center; gap: 12px; }
 

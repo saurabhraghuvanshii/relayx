@@ -11,6 +11,18 @@ matter and where to continue.
 It runs on your machine and uses your own subscriptions. relayx only starts the
 official CLIs you are already signed into. It never reads or stores a login.
 
+## Demo
+
+[![The 3-minute demo: Claude starts a blog, runs out of time, and Codex finishes it from the brief](website/demo-poster.jpg)](https://saurabhraghuvanshii.github.io/relayx/#demo)
+
+Three minutes, no prior knowledge needed: installing relayx, setting your
+preferences, and a real run on Claude and Codex subscriptions. Claude starts
+building a small blog, relayx stops it and hands the task to Codex with a short
+brief, and Codex finishes it. For the demo, Claude gets a 1-minute time budget
+to stand in for its quota limit.
+[Watch it on the website](https://saurabhraghuvanshii.github.io/relayx/#demo)
+or [download the MP4](website/demo.mp4).
+
 ## How it works
 
 Three parts, one binary:
@@ -41,7 +53,16 @@ relayx | codex finished the task
 
 ## Install
 
-Download a ready-made binary for Linux or macOS (Intel or ARM):
+On Linux or macOS (Intel or ARM), one command:
+
+```bash
+curl -fsSL https://saurabhraghuvanshii.github.io/relayx/install.sh | sh
+```
+
+It downloads the latest release for your machine, checks it against
+`checksums.txt`, and puts `relayx` in `/usr/local/bin` (or `~/.local/bin` when
+that is not writable; set `RELAYX_INSTALL_DIR` to choose). To do the same by
+hand:
 
 ```bash
 curl -fsSL "https://github.com/saurabhraghuvanshii/relayx/releases/latest/download/relayx_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar -xz relayx

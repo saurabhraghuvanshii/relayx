@@ -150,7 +150,7 @@ func (s *Server) dispatch(req request) (any, *rpcError) {
 		json.Unmarshal(req.Params, &p)
 		s.mu.Lock()
 		if s.Agent == "" {
-			s.Agent = p.ClientInfo.Name
+			s.Agent = s.runningAgent(p.ClientInfo.Name)
 		}
 		s.mu.Unlock()
 		return map[string]any{
@@ -184,6 +184,17 @@ func (s *Server) dispatch(req request) (any, *rpcError) {
 	default:
 		return nil, &rpcError{codeMethodNotFound, "method not found: " + req.Method}
 	}
+}
+
+// runningAgent names the writer when RELAYX_AGENT did not reach this server:
+// some agents (Codex) start MCP servers without passing their environment on.
+// During a relayx run the state says which agent is working, which beats the
+// client's own name ("codex-mcp-client").
+func (s *Server) runningAgent(client string) string {
+	if st, err := s.Store.Load(); err == nil && st.Status == state.StatusRunning && st.Active != "" {
+		return st.Active
+	}
+	return client
 }
 
 func (s *Server) agent() string {

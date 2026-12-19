@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -337,5 +338,40 @@ func TestChainDoesNotWrapWithoutAReading(t *testing.T) {
 	res, _ := f.sup.Run(context.Background(), Options{Task: "t"})
 	if res.Status != state.StatusExhausted || strings.Contains(f.out.String(), "back to") {
 		t.Fatalf("outcome = %+v\n%s", res, f.out)
+	}
+}
+
+func TestClaudeEventsRenderShortAndNeverAsJSON(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "blog")
+	st := newStream(nopCloser{}, claudeStream{root: root})
+	var out bytes.Buffer
+	for _, line := range []string{
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"` + filepath.ToSlash(filepath.Join(root, "posts", "a.html")) + `"}}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__relayx__relayx_checkpoint","input":{"summary":"x"}}]}}`,
+		`{"type":"system","subtype":"permission_denied","tool_name":"Bash","message":"blocked by a safety check"}`,
+		`{"type":"system","subtype":"something_new","message":"a string, not an object"}`,
+	} {
+		st.p.handle(st, []byte(line+"\n"), &out)
+	}
+	want := "  > Write: posts/a.html\n  > relayx_checkpoint\n  > Bash: not allowed, skipped\n"
+	if out.String() != want {
+		t.Errorf("rendered:\n%q\nwant:\n%q", out.String(), want)
+	}
+}
+
+type nopCloser struct{}
+
+func (nopCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (nopCloser) Close() error                { return nil }
+
+func TestShellCommandDropsTheWrapper(t *testing.T) {
+	for in, want := range map[string]string{
+		`/bin/bash -lc "ls posts"`:  "ls posts",
+		`bash -lc 'grep -c x a.go'`: "grep -c x a.go",
+		`go test ./...`:             "go test ./...",
+	} {
+		if got := shellCommand(in); got != want {
+			t.Errorf("shellCommand(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

@@ -185,15 +185,26 @@ func New() *State {
 	return &State{Version: 1, Status: StatusIdle}
 }
 
-// SetPlan replaces the plan. Steps are numbered from 1 and start as todo.
+// SetPlan replaces the plan. Steps are numbered from 1 and start as todo,
+// except a step that was already in the plan with the same wording: it keeps
+// its status, so an agent taking over can restate the plan without undoing
+// the work before it.
 func (s *State) SetPlan(steps []string) {
-	s.Plan = s.Plan[:0]
+	was := map[string]string{}
+	for _, st := range s.Plan {
+		was[strings.ToLower(strings.TrimSpace(st.Text))] = st.Status
+	}
+	s.Plan = nil
 	for _, text := range steps {
 		text = strings.TrimSpace(text)
 		if text == "" {
 			continue
 		}
-		s.Plan = append(s.Plan, Step{ID: len(s.Plan) + 1, Text: text, Status: Todo})
+		status := Todo
+		if old, ok := was[strings.ToLower(text)]; ok {
+			status = old
+		}
+		s.Plan = append(s.Plan, Step{ID: len(s.Plan) + 1, Text: text, Status: status})
 	}
 }
 

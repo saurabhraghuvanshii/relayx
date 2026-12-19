@@ -274,8 +274,8 @@ func cmdStatus(out io.Writer) error {
 			fmt.Fprintf(out, "Usage:     %s %s (read %s ago)\n", name, snap.Summary(now), now.Sub(snap.At).Round(time.Minute))
 		}
 	}
-	fmt.Fprintf(out, "Memory:    %d decisions, %d files, %d dead ends, %d notes\n",
-		len(st.Decisions), len(st.Files), len(st.Attempts), len(st.Notes))
+	fmt.Fprintf(out, "Memory:    %s, %s, %s, %s\n", count(len(st.Decisions), "decision"),
+		count(len(st.Files), "file"), count(len(st.Attempts), "dead end"), count(len(st.Notes), "note"))
 	fmt.Fprintf(out, "Brief:     about %d tokens (see `relayx brief`)\n", state.EstimateTokens(state.Brief(st, state.DefaultUserStore().Prefs(), state.DefaultBrief)))
 	return nil
 }
@@ -399,4 +399,12 @@ func rel(path string) string {
 		return r
 	}
 	return path
+}
+
+// count is "1 file" or "3 files".
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }

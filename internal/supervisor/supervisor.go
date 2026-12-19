@@ -772,7 +772,7 @@ wait:
 			break wait
 		case <-budget:
 			res.overBudget = true
-			s.say("%s reached its time budget of %d minutes, asking it to stop", name, agent.MaxMinutes)
+			s.say("%s reached its time budget of %s, asking it to stop", name, minutes(agent.MaxMinutes))
 			waitErr = halt("your time budget is used up")
 			break wait
 		case <-ctx.Done():
@@ -1030,7 +1030,7 @@ func (s *Supervisor) classify(ctx context.Context, name string, agent config.Age
 		return endHandoff, "was switched out by the person"
 	}
 	if res.overBudget {
-		return endHandoff, fmt.Sprintf("reached its time budget of %d minutes", agent.MaxMinutes)
+		return endHandoff, "reached its time budget of " + minutes(agent.MaxMinutes)
 	}
 	strong, _ := config.Compile(append(append([]string(nil), s.Cfg.StrongLimit...), agent.LimitPatterns...))
 	weak, _ := config.Compile(s.Cfg.WeakLimit)
@@ -1110,6 +1110,14 @@ func quoteArgs(argv []string, prompt string) []string {
 		out[i] = a
 	}
 	return out
+}
+
+// minutes is "1 minute" or "n minutes".
+func minutes(n int) string {
+	if n == 1 {
+		return "1 minute"
+	}
+	return fmt.Sprintf("%d minutes", n)
 }
 
 func clip(s string, max int) string {

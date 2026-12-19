@@ -134,9 +134,9 @@ func (a *appServer) handle(st *stream, line []byte, out io.Writer) {
 		if it := p.Item; it != nil {
 			switch it.Type {
 			case "commandExecution":
-				fmt.Fprintf(out, "  > shell: %s\n", clip(strings.Join(strings.Fields(it.Command), " "), 100))
+				fmt.Fprintf(out, "  > shell: %s\n", clip(shellCommand(it.Command), 100))
 			case "mcpToolCall":
-				fmt.Fprintf(out, "  > %s%s\n", it.Tool, toolHint(it.Args))
+				fmt.Fprintf(out, "  > %s%s\n", it.Tool, toolHint(it.Args, a.root))
 			case "webSearch":
 				fmt.Fprintf(out, "  > search: %s\n", clip(it.Query, 100))
 			}
@@ -252,6 +252,21 @@ func (a *appServer) onRequest(st *stream, m rpcMessage) {
 }
 
 // relTo shows path relative to root when it lies inside it.
+// shellCommand is the command a person would type: Codex reports it wrapped
+// as /bin/bash -lc "...", which is noise in the output.
+func shellCommand(cmd string) string {
+	cmd = strings.Join(strings.Fields(cmd), " ")
+	for _, sh := range []string{"/bin/bash -lc ", "bash -lc ", "/bin/zsh -lc ", "zsh -lc ", "/bin/sh -c ", "sh -c "} {
+		if rest, ok := strings.CutPrefix(cmd, sh); ok {
+			if n := len(rest); n >= 2 && (rest[0] == '"' || rest[0] == '\'') && rest[n-1] == rest[0] {
+				rest = rest[1 : n-1]
+			}
+			return rest
+		}
+	}
+	return cmd
+}
+
 func relTo(root, path string) string {
 	if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
 		return filepath.ToSlash(rel)

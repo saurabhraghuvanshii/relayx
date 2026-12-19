@@ -100,7 +100,7 @@ var tools = []tool{
 	},
 	{
 		name:        "relayx_set_plan",
-		description: "Replace the plan with an ordered list of steps. Steps are numbered from 1.",
+		description: "Replace the plan with an ordered list of steps. Steps are numbered from 1; a step worded as before keeps its status.",
 		schema: object([]string{"steps"}, map[string]any{
 			"steps": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "One short line per step."},
 		}),

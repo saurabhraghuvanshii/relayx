@@ -14,6 +14,7 @@ const protocol = `You are running under relayx, which passes this task to anothe
 - relayx_checkpoint after each meaningful step: what is done and what is next.
 - relayx_decide for choices, relayx_touch for files that matter, relayx_fail for dead ends.
 - relayx_note scope project for lasting facts about this project; scope user when the person shows a lasting preference (language, package, tool, style).
+- Before you finish, mark the steps you did done and write a final checkpoint.
 Keep every entry to one or two sentences. If the relayx tools are not available, carry on without them.`
 
 // kickoffPrompt is what the first agent on a new task receives: the task, the
