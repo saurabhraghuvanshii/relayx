@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/saurabhraghuvanshii/baton/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
 )
 
 type reply struct {
@@ -119,15 +119,15 @@ func TestToolsWriteStateAndBriefReadsIt(t *testing.T) {
 	srv := newServer(t)
 	srv.Agent = "claude"
 	replies := talk(t, srv,
-		call(1, "baton_set_goal", `{"goal":"add login"}`),
-		call(2, "baton_set_plan", `{"steps":["schema","handler"]}`),
-		call(3, "baton_update_step", `{"id":1,"status":"done"}`),
-		call(4, "baton_checkpoint", `{"summary":"schema migrated","next":"write handler"}`),
-		call(5, "baton_decide", `{"decision":"sessions over JWT","why":"revocation"}`),
-		call(6, "baton_touch", `{"path":"auth/handler.go","note":"entry point"}`),
-		call(7, "baton_fail", `{"what":"bcrypt 14","why":"slow tests"}`),
-		call(8, "baton_note", `{"text":"run tests with make test"}`),
-		call(9, "baton_brief", `{}`),
+		call(1, "relayx_set_goal", `{"goal":"add login"}`),
+		call(2, "relayx_set_plan", `{"steps":["schema","handler"]}`),
+		call(3, "relayx_update_step", `{"id":1,"status":"done"}`),
+		call(4, "relayx_checkpoint", `{"summary":"schema migrated","next":"write handler"}`),
+		call(5, "relayx_decide", `{"decision":"sessions over JWT","why":"revocation"}`),
+		call(6, "relayx_touch", `{"path":"auth/handler.go","note":"entry point"}`),
+		call(7, "relayx_fail", `{"what":"bcrypt 14","why":"slow tests"}`),
+		call(8, "relayx_note", `{"text":"run tests with make test"}`),
+		call(9, "relayx_brief", `{}`),
 	)
 	if len(replies) != 9 {
 		t.Fatalf("got %d replies", len(replies))
@@ -151,7 +151,7 @@ func TestToolsWriteStateAndBriefReadsIt(t *testing.T) {
 
 func TestHandoffRequestIsRecorded(t *testing.T) {
 	srv := newServer(t)
-	replies := talk(t, srv, call(1, "baton_handoff", `{"reason":"told I am near my limit"}`))
+	replies := talk(t, srv, call(1, "relayx_handoff", `{"reason":"told I am near my limit"}`))
 	if got, _ := text(t, replies[0]); !strings.Contains(got, "stop working") {
 		t.Errorf("reply = %q", got)
 	}
@@ -163,9 +163,9 @@ func TestHandoffRequestIsRecorded(t *testing.T) {
 
 func TestBadCallsAreErrorsTheModelCanRead(t *testing.T) {
 	replies := talk(t, newServer(t),
-		call(1, "baton_checkpoint", `{"summary":"  "}`),
-		call(2, "baton_update_step", `{"id":7,"status":"done"}`),
-		call(3, "baton_set_plan", `{"steps":"not a list"}`),
+		call(1, "relayx_checkpoint", `{"summary":"  "}`),
+		call(2, "relayx_update_step", `{"id":7,"status":"done"}`),
+		call(3, "relayx_set_plan", `{"steps":"not a list"}`),
 		call(4, "no_such_tool", `{}`),
 		`{"jsonrpc":"2.0","id":5,"method":"resources/list"}`,
 		`not json`,
@@ -205,12 +205,12 @@ func TestBatchGetsOneArrayBack(t *testing.T) {
 
 func TestMapDescribesTheProject(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".baton"), 0o755)
+	os.MkdirAll(filepath.Join(root, ".relayx"), 0o755)
 	os.MkdirAll(filepath.Join(root, "src"), 0o755)
 	os.WriteFile(filepath.Join(root, "README.md"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(root, "src", "a.go"), []byte("x"), 0o644)
-	srv := &Server{Store: state.NewStore(filepath.Join(root, ".baton", "state.json")), Version: "test"}
-	got, isErr := text(t, talk(t, srv, call(1, "baton_map", `{}`))[0])
+	srv := &Server{Store: state.NewStore(filepath.Join(root, ".relayx", "state.json")), Version: "test"}
+	got, isErr := text(t, talk(t, srv, call(1, "relayx_map", `{}`))[0])
 	if isErr || !strings.Contains(got, "2 files") || !strings.Contains(got, "./ README.md") || !strings.Contains(got, "src/ 1") {
 		t.Errorf("map = %q", got)
 	}
@@ -220,9 +220,9 @@ func TestNoteWithKeepGoesToProjectMemory(t *testing.T) {
 	srv := newServer(t)
 	srv.Agent = "codex"
 	talk(t, srv,
-		call(1, "baton_note", `{"text":"tests need docker","keep":true}`),
-		call(2, "baton_note", `{"text":"Tests need docker","keep":true}`),
-		call(3, "baton_note", `{"text":"only for this task"}`),
+		call(1, "relayx_note", `{"text":"tests need docker","keep":true}`),
+		call(2, "relayx_note", `{"text":"Tests need docker","keep":true}`),
+		call(3, "relayx_note", `{"text":"only for this task"}`),
 	)
 	st, _ := srv.Store.Load()
 	if len(st.Memory) != 1 || st.Memory[0].By != "codex" || len(st.Notes) != 1 {

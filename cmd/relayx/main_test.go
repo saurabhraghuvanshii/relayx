@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/config"
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/config"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
 func TestFlagsWorkBeforeAndAfterTheTask(t *testing.T) {
@@ -38,7 +38,7 @@ func TestAddServerKeepsOtherEntries(t *testing.T) {
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	os.WriteFile(path, []byte(`{"mcpServers":{"other":{"command":"x"}},"theme":"dark"}`), 0o644)
 
-	added, err := addServer(path, "baton")
+	added, err := addServer(path, "relayx")
 	if err != nil || !added {
 		t.Fatalf("added=%v err=%v", added, err)
 	}
@@ -56,10 +56,10 @@ func TestAddServerKeepsOtherEntries(t *testing.T) {
 	if doc.Theme != "dark" || doc.McpServers["other"].Command != "x" {
 		t.Errorf("existing entries were lost: %s", data)
 	}
-	if b := doc.McpServers["baton"]; b.Command != "baton" || strings.Join(b.Args, " ") != "mcp" {
-		t.Errorf("baton entry = %+v", b)
+	if b := doc.McpServers["relayx"]; b.Command != "relayx" || strings.Join(b.Args, " ") != "mcp" {
+		t.Errorf("relayx entry = %+v", b)
 	}
-	if added, _ := addServer(path, "baton"); added {
+	if added, _ := addServer(path, "relayx"); added {
 		t.Error("a second call should change nothing")
 	}
 }
@@ -67,7 +67,7 @@ func TestAddServerKeepsOtherEntries(t *testing.T) {
 func TestAddServerRefusesBrokenJSON(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".mcp.json")
 	os.WriteFile(path, []byte(`{not json`), 0o644)
-	if _, err := addServer(path, "baton"); err == nil {
+	if _, err := addServer(path, "relayx"); err == nil {
 		t.Fatal("want an error instead of overwriting a file we cannot read")
 	}
 }
@@ -112,9 +112,9 @@ func TestUsageScreen(t *testing.T) {
 
 func TestMemorySurvivesReset(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("BATON_ROOT", root)
-	os.MkdirAll(filepath.Join(root, ".baton"), 0o755)
-	if err := config.Save(filepath.Join(root, ".baton", "config.json"), config.Default()); err != nil {
+	t.Setenv("RELAYX_ROOT", root)
+	os.MkdirAll(filepath.Join(root, ".relayx"), 0o755)
+	if err := config.Save(filepath.Join(root, ".relayx", "config.json"), config.Default()); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -128,7 +128,7 @@ func TestMemorySurvivesReset(t *testing.T) {
 	}
 	do("memory", "add", "the", "tests", "need", "docker")
 	do("memory", "add", "use make test")
-	store := filepath.Join(root, ".baton", "state.json")
+	store := filepath.Join(root, ".relayx", "state.json")
 	data, _ := os.ReadFile(store)
 	os.WriteFile(store, []byte(strings.Replace(string(data), `"version"`, `"goal":"old task","version"`, 1)), 0o644)
 

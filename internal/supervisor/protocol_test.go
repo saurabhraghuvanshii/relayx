@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/state"
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
 // fakeRPC reads JSON-RPC messages from stdin and writes them to stdout.
@@ -62,7 +62,7 @@ func inputText(params json.RawMessage) string {
 
 func writeCheckpoint(store *state.Store, summary string) {
 	store.Update(func(s *state.State) error {
-		s.Checkpoint = &state.Checkpoint{Summary: summary, By: os.Getenv("BATON_AGENT")}
+		s.Checkpoint = &state.Checkpoint{Summary: summary, By: os.Getenv("RELAYX_AGENT")}
 		return nil
 	})
 }
@@ -105,7 +105,7 @@ func fakeAppServer(part string, store *state.Store) int {
 				f.emit(`{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":96,"windowDurationMins":300,"resetsAt":1798110000}}}}`)
 			default:
 				f.emit(`{"method":"item/started","params":{"item":{"type":"commandExecution","command":"go test ./..."}}}`)
-				f.emit(`{"method":"item/started","params":{"item":{"type":"mcpToolCall","tool":"baton_checkpoint","arguments":{}}}}`)
+				f.emit(`{"method":"item/started","params":{"item":{"type":"mcpToolCall","tool":"relayx_checkpoint","arguments":{}}}}`)
 				f.emit(`{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":20,"windowDurationMins":300,"resetsAt":1798110000}}}}`)
 				done("Done here.")
 			}
@@ -131,8 +131,8 @@ func fakeACP(part string, store *state.Store) int {
 		case "initialize":
 			f.reply(m.ID, `{"protocolVersion":1}`)
 		case "session/new":
-			if !strings.Contains(string(m.Params), `"name":"baton"`) {
-				f.emit(`{"jsonrpc":"2.0","id":%s,"error":{"code":1,"message":"no baton MCP server given"}}`, m.ID)
+			if !strings.Contains(string(m.Params), `"name":"relayx"`) {
+				f.emit(`{"jsonrpc":"2.0","id":%s,"error":{"code":1,"message":"no relayx MCP server given"}}`, m.ID)
 				continue
 			}
 			f.reply(m.ID, `{"sessionId":"s1"}`)
@@ -177,7 +177,7 @@ func TestAppServerAgentRunsAndReportsUsage(t *testing.T) {
 		t.Fatalf("outcome = %+v, err = %v\n%s", res, err, f.out)
 	}
 	out := f.out.String()
-	for _, want := range []string{"  > shell: go test ./...", "  > baton_checkpoint", "Done here."} {
+	for _, want := range []string{"  > shell: go test ./...", "  > relayx_checkpoint", "Done here."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q\n%s", want, out)
 		}
@@ -213,7 +213,7 @@ func TestAppServerRefusalFailsTheRun(t *testing.T) {
 	}
 }
 
-func TestACPAgentRunsWithBatonToolsAndDeclinesCommands(t *testing.T) {
+func TestACPAgentRunsWithRelayxToolsAndDeclinesCommands(t *testing.T) {
 	f := setup(t, "acp-ok")
 	f.protocol("a1", "acp")
 	res, err := f.sup.Run(context.Background(), Options{Task: "t"})

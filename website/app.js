@@ -1,4 +1,4 @@
-// baton website: the handoff figure and the copy buttons.
+// relayx website: the handoff figure and the copy buttons.
 // No dependencies. Everything on screen is a pure function of (mode, time),
 // so replaying, switching mode and reduced motion all go through one painter.
 
@@ -10,7 +10,7 @@
   // A script is a list of phases on a clock in seconds.
   //   work / read: a segment grows on a lane from a to b (fractions of the task)
   //   limit:       the lane's agent is out of quota at p
-  //   pass:        the baton moves from one lane to the next
+  //   pass:        the relayx moves from one lane to the next
   //   end:         the run is over
   var SCRIPTS = {
     with: {
@@ -27,16 +27,16 @@
         { k: "end", t: 15.0, ok: true, text: "Task finished by the third agent." }
       ],
       log: [
-        [0.2, "$ baton run \"add a /health endpoint with a test\"", ""],
-        [0.6, "baton | starting claude on a new task", "dim"],
-        [4.2, "baton | claude reached 91% of its session limit", "err"],
-        [4.5, "baton | asking claude to stop", "dim"],
-        [4.9, "baton | passing the task to codex", "dim"],
-        [5.9, "baton | starting codex with a brief of about 350 tokens", "dim"],
+        [0.2, "$ relayx run \"add a /health endpoint with a test\"", ""],
+        [0.6, "relayx | starting claude on a new task", "dim"],
+        [4.2, "relayx | claude reached 91% of its session limit", "err"],
+        [4.5, "relayx | asking claude to stop", "dim"],
+        [4.9, "relayx | passing the task to codex", "dim"],
+        [5.9, "relayx | starting codex with a brief of about 350 tokens", "dim"],
         [10.0, "You've hit your usage limit.", "err"],
-        [10.7, "baton | passing the task to gemini", "dim"],
-        [11.7, "baton | starting gemini with a brief of about 380 tokens", "dim"],
-        [15.0, "baton | gemini finished the task", ""]
+        [10.7, "relayx | passing the task to gemini", "dim"],
+        [11.7, "relayx | starting gemini with a brief of about 380 tokens", "dim"],
+        [15.0, "relayx | gemini finished the task", ""]
       ]
     },
     without: {
@@ -85,7 +85,7 @@
       segs: [[], [], []],
       status: ["waiting", "waiting", "waiting"],
       state: ["idle", "idle", "idle"],
-      baton: { p: 0, l: 0 },
+      relayx: { p: 0, l: 0 },
       tag: null,
       progress: 0,
       worker: 0,
@@ -99,7 +99,7 @@
         var u = clamp01((t - ph.t0) / (ph.t1 - ph.t0));
         var at = lerp(ph.a, ph.b, u);
         v.segs[ph.lane].push({ k: ph.k, a: ph.a, b: at });
-        v.baton = { p: at, l: ph.lane };
+        v.relayx = { p: at, l: ph.lane };
         if (ph.k === "work") {
           v.progress = Math.max(v.progress, at);
           v.worker = ph.lane;
@@ -116,7 +116,7 @@
         v.state[ph.lane] = "limit";
       } else if (ph.k === "pass") {
         var e = easeInOut(clamp01((t - ph.t0) / (ph.t1 - ph.t0)));
-        v.baton = { p: lerp(ph.pa, ph.pb, e), l: lerp(ph.from, ph.to, e) };
+        v.relayx = { p: lerp(ph.pa, ph.pb, e), l: lerp(ph.from, ph.to, e) };
         v.tag = ph.tag;
         v.status[ph.to] = "taking over";
         v.state[ph.to] = "work";
@@ -124,8 +124,8 @@
         v.end = ph;
         v.tag = null;
         if (ph.ok) {
-          v.status[v.baton.l] = "finished the task";
-          v.state[v.baton.l] = "done";
+          v.status[v.relayx.l] = "finished the task";
+          v.state[v.relayx.l] = "done";
         }
       }
     });
@@ -141,7 +141,7 @@
   var fig = document.getElementById("fig1");
   if (fig) {
     var lanes = Array.prototype.slice.call(fig.querySelectorAll(".lane"));
-    var batonEl = document.getElementById("baton");
+    var relayxEl = document.getElementById("relayx");
     var tagEl = document.getElementById("tag");
     var outcomeEl = document.getElementById("outcome");
     var planEls = Array.prototype.slice.call(document.querySelectorAll("#plan li"));
@@ -174,16 +174,16 @@
         lane.querySelector(".segs").innerHTML = html;
       });
 
-      batonEl.style.setProperty("--p", v.baton.p);
-      batonEl.style.setProperty("--l", v.baton.l);
-      tagEl.style.setProperty("--p", v.baton.p);
-      tagEl.style.setProperty("--l", v.baton.l);
+      relayxEl.style.setProperty("--p", v.relayx.p);
+      relayxEl.style.setProperty("--l", v.relayx.l);
+      tagEl.style.setProperty("--p", v.relayx.p);
+      tagEl.style.setProperty("--l", v.relayx.l);
       if (v.tag) tagEl.textContent = v.tag;
       tagEl.classList.toggle("on", !!v.tag);
-      tagEl.classList.toggle("flip", v.baton.p > 0.6);
-      tagEl.classList.toggle("near", v.baton.p < 0.3);
+      tagEl.classList.toggle("flip", v.relayx.p > 0.6);
+      tagEl.classList.toggle("near", v.relayx.p < 0.3);
 
-      // Shared state panel (only meaningful with baton).
+      // Shared state panel (only meaningful with relayx).
       var done = 0, text = "Nothing recorded yet.";
       CHECKPOINTS.forEach(function (c) {
         if (v.progress >= c[0]) { text = c[1]; done = c[2]; }
@@ -270,8 +270,8 @@
       play();
     }
 
-    // For checking a moment of the run by hand: batonFigure.at("with", 5.4)
-    window.batonFigure = {
+    // For checking a moment of the run by hand: relayxFigure.at("with", 5.4)
+    window.relayxFigure = {
       at: function (m, t) {
         if (seen) seen.disconnect();
         stop();

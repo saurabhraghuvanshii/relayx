@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
-// A two-way agent is driven over a channel: baton sends the prompt as a
+// A two-way agent is driven over a channel: relayx sends the prompt as a
 // message, reads every event the agent emits, and can interrupt a turn and
 // send one more message. That allows a soft stop ("write a checkpoint, then
 // end") instead of killing the agent mid-edit, and it lets a person keep
@@ -24,7 +24,7 @@ import (
 
 // stopMessage is what the agent gets after an interrupt. Keep it short: it is
 // paid for in tokens.
-const stopMessage = "Stop now: %s. Call baton_checkpoint with where things stand and the next step, then end your turn. Do no other work."
+const stopMessage = "Stop now: %s. Call relayx_checkpoint with where things stand and the next step, then end your turn. Do no other work."
 
 // streamFlags are added to the agent's args for the stream-json protocol.
 var streamFlags = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
@@ -152,7 +152,7 @@ type claudeStream struct{}
 func (claudeStream) begin(st *stream, prompt string) { st.send(userMessage(prompt)) }
 func (claudeStream) say(st *stream, text string)     { st.send(userMessage(text)) }
 func (claudeStream) interrupt(st *stream) {
-	st.send(map[string]any{"type": "control_request", "request_id": "baton-stop", "request": map[string]any{"subtype": "interrupt"}})
+	st.send(map[string]any{"type": "control_request", "request_id": "relayx-stop", "request": map[string]any{"subtype": "interrupt"}})
 }
 func (claudeStream) handle(st *stream, line []byte, out io.Writer) { st.render(line, out) }
 

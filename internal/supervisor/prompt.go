@@ -4,16 +4,16 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/saurabhraghuvanshii/baton/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
 )
 
 // protocol is appended to every prompt. It is the whole contract between an
-// agent and baton, so it stays short: the agent pays for it on every start.
-const protocol = `You are running under baton, which passes this task to another coding agent if you run out of quota. Keep the shared task state current with the baton MCP tools so that handoff is cheap:
-- baton_set_plan once you have a plan, baton_update_step as steps finish.
-- baton_checkpoint after each meaningful step: what is done and what is next.
-- baton_decide for choices, baton_touch for files that matter, baton_fail for dead ends.
-Keep every entry to one or two sentences. If the baton tools are not available, carry on without them.`
+// agent and relayx, so it stays short: the agent pays for it on every start.
+const protocol = `You are running under relayx, which passes this task to another coding agent if you run out of quota. Keep the shared task state current with the relayx MCP tools so that handoff is cheap:
+- relayx_set_plan once you have a plan, relayx_update_step as steps finish.
+- relayx_checkpoint after each meaningful step: what is done and what is next.
+- relayx_decide for choices, relayx_touch for files that matter, relayx_fail for dead ends.
+Keep every entry to one or two sentences. If the relayx tools are not available, carry on without them.`
 
 // kickoffPrompt is what the first agent on a new task receives.
 func kickoffPrompt(task string) string {

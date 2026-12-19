@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/saurabhraghuvanshii/baton/internal/repomap"
-	"github.com/saurabhraghuvanshii/baton/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/repomap"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
 )
 
 // tool is one MCP tool: its public description and what it does.
@@ -34,7 +34,7 @@ func object(required []string, props map[string]any) map[string]any {
 
 var tools = []tool{
 	{
-		name:        "baton_brief",
+		name:        "relayx_brief",
 		description: "Read the task brief: goal, current checkpoint, plan, decisions, files that matter and dead ends. Call this first, before exploring the repository.",
 		schema:      object(nil, map[string]any{}),
 		run: func(s *Server, _ json.RawMessage) (string, error) {
@@ -46,16 +46,16 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_map",
+		name:        "relayx_map",
 		description: "Repository layout in a few lines: file kinds, top-level files, folders with sizes. Use instead of listing the tree.",
 		schema:      object(nil, map[string]any{}),
 		run: func(s *Server, _ json.RawMessage) (string, error) {
-			// The state file lives at <root>/.baton/state.json.
+			// The state file lives at <root>/.relayx/state.json.
 			return repomap.Map(filepath.Dir(filepath.Dir(s.Store.Path))), nil
 		},
 	},
 	{
-		name:        "baton_checkpoint",
+		name:        "relayx_checkpoint",
 		description: "Record where the work stands right now and what comes next. Replaces the previous checkpoint. Call after each meaningful step.",
 		schema: object([]string{"summary"}, map[string]any{
 			"summary": str("What is done and what state the code is in, in one to three sentences."),
@@ -81,7 +81,7 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_set_goal",
+		name:        "relayx_set_goal",
 		description: "Set the task goal. Only needed when the brief has no goal or the person changed the task.",
 		schema:      object([]string{"goal"}, map[string]any{"goal": str("The task, as the person stated it.")}),
 		run: func(s *Server, args json.RawMessage) (string, error) {
@@ -99,7 +99,7 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_set_plan",
+		name:        "relayx_set_plan",
 		description: "Replace the plan with an ordered list of steps. Steps are numbered from 1.",
 		schema: object([]string{"steps"}, map[string]any{
 			"steps": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "One short line per step."},
@@ -119,7 +119,7 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_update_step",
+		name:        "relayx_update_step",
 		description: "Change one plan step's status.",
 		schema: object([]string{"id", "status"}, map[string]any{
 			"id":     map[string]any{"type": "integer", "description": "Step number from the plan."},
@@ -141,7 +141,7 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_decide",
+		name:        "relayx_decide",
 		description: "Record a decision so the next agent does not reopen it.",
 		schema: object([]string{"decision"}, map[string]any{
 			"decision": str("What was decided."),
@@ -165,7 +165,7 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_touch",
+		name:        "relayx_touch",
 		description: "Note a file that matters for this task and why, so the next agent opens it directly instead of searching.",
 		schema: object([]string{"path"}, map[string]any{
 			"path": str("Path relative to the project root."),
@@ -186,7 +186,7 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_fail",
+		name:        "relayx_fail",
 		description: "Record an approach that did not work, so nobody tries it again.",
 		schema: object([]string{"what"}, map[string]any{
 			"what": str("What was tried."),
@@ -210,7 +210,7 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_note",
+		name:        "relayx_note",
 		description: "Save a fact about the project the next agent would otherwise have to rediscover (a command, a convention, a gotcha).",
 		schema: object([]string{"text"}, map[string]any{
 			"text": str("The fact, in one or two sentences."),
@@ -239,7 +239,7 @@ var tools = []tool{
 		},
 	},
 	{
-		name:        "baton_handoff",
+		name:        "relayx_handoff",
 		description: "Ask to be replaced by the next agent, for example when you are told you are near a usage limit. Checkpoint first, then stop working after calling this.",
 		schema:      object([]string{"reason"}, map[string]any{"reason": str("Why you are handing off.")}),
 		run: func(s *Server, args json.RawMessage) (string, error) {

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/config"
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/config"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
 const barWidth = 24
@@ -91,7 +91,7 @@ func until(t, now time.Time) string {
 
 // renderUsage draws the usage screen: one block per agent, a bar per window.
 func renderUsage(out io.Writer, cfg config.Config, names []string, got map[string]reading, inChain map[string]bool, now time.Time, p palette) {
-	fmt.Fprintf(out, "%sbaton usage%s  %s%s%s\n\n", p.bold, p.reset, p.dim, now.Format("Jan 2 15:04"), p.reset)
+	fmt.Fprintf(out, "%srelayx usage%s  %s%s%s\n\n", p.bold, p.reset, p.dim, now.Format("Jan 2 15:04"), p.reset)
 	for _, name := range names {
 		r := got[name]
 		u := cfg.Agents[name].UsageSettings()

@@ -18,7 +18,7 @@ const maxFiles = 20000
 
 // skipDirs are never worth an agent's attention.
 var skipDirs = map[string]bool{
-	".git": true, ".baton": true, "node_modules": true, "vendor": true, "dist": true, "build": true,
+	".git": true, ".relayx": true, "node_modules": true, "vendor": true, "dist": true, "build": true,
 	"target": true, ".venv": true, "venv": true, "__pycache__": true, ".next": true, ".cache": true,
 }
 
@@ -46,7 +46,7 @@ func Map(root string) string {
 	subs := map[string]map[string]int{}
 	for _, f := range files {
 		f = filepath.ToSlash(f)
-		if strings.HasPrefix(f, ".baton/") {
+		if strings.HasPrefix(f, ".relayx/") {
 			continue
 		}
 		if e := strings.TrimPrefix(filepath.Ext(f), "."); e != "" {

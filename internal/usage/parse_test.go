@@ -20,7 +20,7 @@ func read(t *testing.T, name string) []byte {
 
 // The fixture is a real reply from a Max login, captured 2026-12-19.
 func TestParseClaudeRealMax(t *testing.T) {
-	out := strings.ReplaceAll(string(read(t, "claude-max.jsonl")), `"baton-1"`, `"x"`)
+	out := strings.ReplaceAll(string(read(t, "claude-max.jsonl")), `"relayx-1"`, `"x"`)
 	s, err := ParseClaude([]byte(out), "x", now)
 	if err != nil {
 		t.Fatal(err)

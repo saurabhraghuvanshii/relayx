@@ -34,7 +34,7 @@ func (r *rpc) notify(st *stream, method string, params any) {
 	st.send(msg)
 }
 
-// reply answers a request the agent sent to baton.
+// reply answers a request the agent sent to relayx.
 func (r *rpc) reply(st *stream, id json.RawMessage, result any) {
 	st.send(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 }

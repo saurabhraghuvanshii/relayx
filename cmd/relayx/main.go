@@ -1,4 +1,4 @@
-// Command baton passes a coding task from one agent to the next when the
+// Command relayx passes a coding task from one agent to the next when the
 // first runs out of quota, without the next one re-reading the project.
 package main
 
@@ -15,35 +15,35 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/config"
-	"github.com/saurabhraghuvanshii/baton/internal/mcp"
-	"github.com/saurabhraghuvanshii/baton/internal/project"
-	"github.com/saurabhraghuvanshii/baton/internal/state"
-	"github.com/saurabhraghuvanshii/baton/internal/supervisor"
+	"github.com/saurabhraghuvanshii/relayx/internal/config"
+	"github.com/saurabhraghuvanshii/relayx/internal/mcp"
+	"github.com/saurabhraghuvanshii/relayx/internal/project"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/supervisor"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "0.1.0-dev"
 
-const helpText = `baton passes a coding task from one agent to the next when the first
+const helpText = `relayx passes a coding task from one agent to the next when the first
 runs out of quota, without the next one re-reading the project.
 
 Usage:
-  baton init                 set up baton in this project
-  baton connect [agent...]   register the baton MCP server (Gemini, Cursor, by hand)
-  baton run "task"           work on a task, switching agents on a limit
-  baton run                  continue the current task
-  baton status               show the task state
-  baton brief                print what the next agent would be given
-  baton agents               show the chain, which agents are installed, and their usage
-  baton usage                show how much of each agent's quota is used
-                             (also: baton --usage). Reading costs no quota
-  baton memory               list what baton remembers across tasks
-  baton memory add "fact"    remember a fact for every future task
-  baton memory forget <n>    drop fact number n
-  baton reset --yes          forget the current task (memory and usage stay)
-  baton mcp                  run the MCP server (agents start this themselves)
-  baton version
+  relayx init                 set up relayx in this project
+  relayx connect [agent...]   register the relayx MCP server (Gemini, Cursor, by hand)
+  relayx run "task"           work on a task, switching agents on a limit
+  relayx run                  continue the current task
+  relayx status               show the task state
+  relayx brief                print what the next agent would be given
+  relayx agents               show the chain, which agents are installed, and their usage
+  relayx usage                show how much of each agent's quota is used
+                              (also: relayx --usage). Reading costs no quota
+  relayx memory               list what relayx remembers across tasks
+  relayx memory add "fact"    remember a fact for every future task
+  relayx memory forget <n>    drop fact number n
+  relayx reset --yes          forget the current task (memory and usage stay)
+  relayx mcp                  run the MCP server (agents start this themselves)
+  relayx version
 
 Usage flags:
   --watch          keep the screen open and refresh it
@@ -91,15 +91,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "mcp":
 		err = cmdMCP()
 	case "version", "--version", "-v":
-		fmt.Fprintln(stdout, "baton", version)
+		fmt.Fprintln(stdout, "relayx", version)
 	case "help", "--help", "-h":
 		fmt.Fprint(stdout, helpText)
 	default:
-		fmt.Fprintf(stderr, "baton: unknown command %q\n\n%s", cmd, helpText)
+		fmt.Fprintf(stderr, "relayx: unknown command %q\n\n%s", cmd, helpText)
 		return 1
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "baton:", err)
+		fmt.Fprintln(stderr, "relayx:", err)
 		if code == 0 {
 			code = 1
 		}
@@ -133,11 +133,11 @@ func open() (project.Paths, config.Config, error) {
 	if err != nil {
 		return project.Paths{}, config.Config{}, err
 	}
-	// No silent defaults here: `baton run` starts programs that edit files, so
+	// No silent defaults here: `relayx run` starts programs that edit files, so
 	// it should only ever use a chain the person has seen.
 	cfg, err := config.Load(paths.Config)
 	if errors.Is(err, os.ErrNotExist) {
-		return paths, cfg, fmt.Errorf("%s is missing: run `baton init` to create it", rel(paths.Config))
+		return paths, cfg, fmt.Errorf("%s is missing: run `relayx init` to create it", rel(paths.Config))
 	}
 	return paths, cfg, err
 }
@@ -159,7 +159,7 @@ func cmdInit(args []string, out io.Writer) error {
 		cfg.Chain = splitList(*chain)
 	}
 	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("%w\nBuilt-in agents: claude, codex, gemini, cursor. Add others to .baton/config.json after init", err)
+		return fmt.Errorf("%w\nBuilt-in agents: claude, codex, gemini, cursor. Add others to .relayx/config.json after init", err)
 	}
 	if err := os.MkdirAll(paths.Sessions, 0o755); err != nil {
 		return err
@@ -179,9 +179,9 @@ func cmdInit(args []string, out io.Writer) error {
 	}
 	fmt.Fprint(out, `
 Next:
-  1. baton agents            check which agents baton can find
-  2. baton connect gemini    only for Gemini CLI or Cursor: Claude and Codex get the tools from baton run
-  3. baton run "your task"
+  1. relayx agents            check which agents relayx can find
+  2. relayx connect gemini    only for Gemini CLI or Cursor: Claude and Codex get the tools from relayx run
+  3. relayx run "your task"
 `)
 	return nil
 }
@@ -233,7 +233,7 @@ func cmdStatus(out io.Writer) error {
 		return err
 	}
 	if st.Goal == "" {
-		fmt.Fprintln(out, "No task yet. Start one with: baton run \"your task\"")
+		fmt.Fprintln(out, "No task yet. Start one with: relayx run \"your task\"")
 		return nil
 	}
 	fmt.Fprintf(out, "Goal:      %s\n", st.Goal)
@@ -272,7 +272,7 @@ func cmdStatus(out io.Writer) error {
 	}
 	fmt.Fprintf(out, "Memory:    %d decisions, %d files, %d dead ends, %d notes\n",
 		len(st.Decisions), len(st.Files), len(st.Attempts), len(st.Notes))
-	fmt.Fprintf(out, "Brief:     about %d tokens (see `baton brief`)\n", state.EstimateTokens(state.Brief(st, state.DefaultBrief)))
+	fmt.Fprintf(out, "Brief:     about %d tokens (see `relayx brief`)\n", state.EstimateTokens(state.Brief(st, state.DefaultBrief)))
 	return nil
 }
 
@@ -343,7 +343,7 @@ func cmdReset(args []string, out io.Writer) error {
 		return nil
 	}
 	if !*yes {
-		fmt.Fprintf(out, "This forgets the task %q and everything recorded for it.\nSession logs in %s are kept. Run `baton reset --yes` to go ahead.\n", st.Goal, rel(paths.Sessions))
+		fmt.Fprintf(out, "This forgets the task %q and everything recorded for it.\nSession logs in %s are kept. Run `relayx reset --yes` to go ahead.\n", st.Goal, rel(paths.Sessions))
 		return nil
 	}
 	// The task goes; what outlives a task stays.
@@ -371,7 +371,7 @@ func cmdMCP() error {
 	srv := &mcp.Server{
 		Store:   state.NewStore(paths.State),
 		Version: version,
-		Agent:   os.Getenv("BATON_AGENT"),
+		Agent:   os.Getenv("RELAYX_AGENT"),
 	}
 	return srv.Serve(os.Stdin, os.Stdout)
 }

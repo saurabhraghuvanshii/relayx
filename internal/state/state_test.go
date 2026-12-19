@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
 func tempStore(t *testing.T) *Store {

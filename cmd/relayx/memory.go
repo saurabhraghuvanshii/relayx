@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/saurabhraghuvanshii/baton/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
 )
 
-// cmdMemory lists, adds or drops the facts baton keeps across tasks. Agents
-// add to it with baton_note and keep: true; every brief shows it.
+// cmdMemory lists, adds or drops the facts relayx keeps across tasks. Agents
+// add to it with relayx_note and keep: true; every brief shows it.
 func cmdMemory(args []string, out io.Writer) error {
 	paths, _, err := open()
 	if err != nil {
@@ -29,7 +29,7 @@ func cmdMemory(args []string, out io.Writer) error {
 			return err
 		}
 		if len(st.Memory) == 0 {
-			fmt.Fprintln(out, "Nothing remembered yet. Add a fact with: baton memory add \"fact\"")
+			fmt.Fprintln(out, "Nothing remembered yet. Add a fact with: relayx memory add \"fact\"")
 			return nil
 		}
 		for i, m := range st.Memory {
@@ -43,7 +43,7 @@ func cmdMemory(args []string, out io.Writer) error {
 	case "add":
 		text := strings.TrimSpace(strings.Join(args, " "))
 		if text == "" {
-			return errors.New("say what to remember: baton memory add \"the tests need docker running\"")
+			return errors.New("say what to remember: relayx memory add \"the tests need docker running\"")
 		}
 		_, err := store.Update(func(st *state.State) error {
 			st.Remember(state.Note{Text: text, At: store.Now().UTC()})
@@ -55,16 +55,16 @@ func cmdMemory(args []string, out io.Writer) error {
 		return err
 	case "forget":
 		if len(args) != 1 {
-			return errors.New("give the number to forget, as `baton memory` lists it: baton memory forget 2")
+			return errors.New("give the number to forget, as `relayx memory` lists it: relayx memory forget 2")
 		}
 		n, err := strconv.Atoi(args[0])
 		if err != nil {
-			return fmt.Errorf("%q is not a number from `baton memory`", args[0])
+			return fmt.Errorf("%q is not a number from `relayx memory`", args[0])
 		}
 		var gone string
 		_, err = store.Update(func(st *state.State) error {
 			if n < 1 || n > len(st.Memory) {
-				return fmt.Errorf("there is no fact %d: `baton memory` lists %d", n, len(st.Memory))
+				return fmt.Errorf("there is no fact %d: `relayx memory` lists %d", n, len(st.Memory))
 			}
 			gone = st.Memory[n-1].Text
 			st.Memory = append(st.Memory[:n-1], st.Memory[n:]...)

@@ -18,9 +18,9 @@ const PromptPlaceholder = "{{prompt}}"
 // PromptFilePlaceholder is replaced by the path of a file that holds the prompt.
 const PromptFilePlaceholder = "{{prompt_file}}"
 
-// BatonPlaceholder is replaced by the full path of the running baton binary,
-// so an agent can start the baton MCP server without baton being on PATH.
-const BatonPlaceholder = "{{baton}}"
+// RelayxPlaceholder is replaced by the full path of the running relayx binary,
+// so an agent can start the relayx MCP server without relayx being on PATH.
+const RelayxPlaceholder = "{{relayx}}"
 
 // Agent describes how to start one coding agent without a human at the keyboard.
 type Agent struct {
@@ -39,15 +39,15 @@ type Agent struct {
 	Usage *Usage `json:"usage,omitempty"`
 	// Protocol drives the agent over a two-way channel instead of a single
 	// prompt: "stream-json" (Claude Code), "app-server" (Codex) or "acp"
-	// (Agent Client Protocol, Gemini CLI). baton then renders its output,
+	// (Agent Client Protocol, Gemini CLI). relayx then renders its output,
 	// sees usage on every reply, can ask it to checkpoint before it is
-	// stopped, and can carry on a conversation with `baton run -i`.
+	// stopped, and can carry on a conversation with `relayx run -i`.
 	Protocol string `json:"protocol,omitempty"`
 	// StreamJSON is the older spelling of "protocol": "stream-json".
 	StreamJSON bool `json:"stream_json,omitempty"`
 }
 
-// Protocols are the two-way channels baton can drive.
+// Protocols are the two-way channels relayx can drive.
 var Protocols = []string{"stream-json", "app-server", "acp"}
 
 // Channel is the agent's two-way protocol, or "" when it takes one prompt.
@@ -110,7 +110,7 @@ func (a Agent) UsageSettings() UsageSettings {
 	return u
 }
 
-// Config is the content of .baton/config.json.
+// Config is the content of .relayx/config.json.
 type Config struct {
 	// Chain is the order in which agents take over.
 	Chain  []string         `json:"chain"`
@@ -137,23 +137,23 @@ type Config struct {
 	WaitMinutes int `json:"wait_minutes,omitempty"`
 }
 
-// Default returns the settings `baton init` writes.
+// Default returns the settings `relayx init` writes.
 func Default() Config {
 	return Config{
 		Chain: []string{"claude", "codex", "gemini"},
 		Agents: map[string]Agent{
 			"claude": {
 				Command: "claude",
-				Args: []string{"-p", PromptPlaceholder, "--permission-mode", "acceptEdits", "--allowedTools", "mcp__baton",
-					"--mcp-config", `{"mcpServers":{"baton":{"command":"{{baton}}","args":["mcp"]}}}`},
+				Args: []string{"-p", PromptPlaceholder, "--permission-mode", "acceptEdits", "--allowedTools", "mcp__relayx",
+					"--mcp-config", `{"mcpServers":{"relayx":{"command":"{{relayx}}","args":["mcp"]}}}`},
 				Protocol: "stream-json",
 			},
 			"codex": {
 				Command: "codex",
 				Args: []string{"app-server", "-c", `sandbox_mode="workspace-write"`, "-c", `approval_policy="never"`,
-					"-c", `mcp_servers.baton.command="{{baton}}"`, "-c", `mcp_servers.baton.args=["mcp"]`,
+					"-c", `mcp_servers.relayx.command="{{relayx}}"`, "-c", `mcp_servers.relayx.args=["mcp"]`,
 					// Nobody is there to approve, so Codex would cancel every tool call.
-					"-c", `mcp_servers.baton.default_tools_approval_mode="approve"`},
+					"-c", `mcp_servers.relayx.default_tools_approval_mode="approve"`},
 				Protocol: "app-server",
 			},
 			"gemini": {

@@ -1,4 +1,4 @@
-// Package project locates a baton project on disk.
+// Package project locates a relayx project on disk.
 package project
 
 import (
@@ -8,18 +8,18 @@ import (
 )
 
 // DirName is the per-project directory that holds config and state.
-const DirName = ".baton"
+const DirName = ".relayx"
 
-// ErrNotFound means no .baton directory exists at or above the start directory.
-var ErrNotFound = errors.New("no .baton directory found (run `baton init` in your project root)")
+// ErrNotFound means no .relayx directory exists at or above the start directory.
+var ErrNotFound = errors.New("no .relayx directory found (run `relayx init` in your project root)")
 
-// Paths are the files baton reads and writes for one project.
+// Paths are the files relayx reads and writes for one project.
 type Paths struct {
-	Root     string // project root (the directory that contains .baton)
-	Dir      string // Root/.baton
-	Config   string // Root/.baton/config.json
-	State    string // Root/.baton/state.json
-	Sessions string // Root/.baton/sessions
+	Root     string // project root (the directory that contains .relayx)
+	Dir      string // Root/.relayx
+	Config   string // Root/.relayx/config.json
+	State    string // Root/.relayx/state.json
+	Sessions string // Root/.relayx/sessions
 }
 
 // At returns the paths for a project rooted at root, without checking the disk.
@@ -34,11 +34,11 @@ func At(root string) Paths {
 	}
 }
 
-// Find walks up from start until it finds a .baton directory.
-// BATON_ROOT, when set, wins: the supervisor sets it for the agents it starts
+// Find walks up from start until it finds a .relayx directory.
+// RELAYX_ROOT, when set, wins: the supervisor sets it for the agents it starts
 // so their MCP server always lands on the same project.
 func Find(start string) (Paths, error) {
-	if env := os.Getenv("BATON_ROOT"); env != "" {
+	if env := os.Getenv("RELAYX_ROOT"); env != "" {
 		p := At(env)
 		if isDir(p.Dir) {
 			return p, nil

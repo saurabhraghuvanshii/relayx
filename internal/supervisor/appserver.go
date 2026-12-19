@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
 // appServer drives Codex through `codex app-server`: JSON-RPC over stdio.
-// A thread is one conversation; each message baton sends starts a turn, and
+// A thread is one conversation; each message relayx sends starts a turn, and
 // turn/interrupt ends one early. Codex reports its quota after every reply
 // in account/rateLimits/updated.
 type appServer struct {
@@ -33,7 +33,7 @@ func (a *appServer) begin(st *stream, prompt string) {
 	a.queue = append(a.queue, prompt)
 	a.active = true
 	a.mu.Unlock()
-	a.call(st, "initialize", map[string]any{"clientInfo": map[string]any{"name": "baton", "version": "1"}})
+	a.call(st, "initialize", map[string]any{"clientInfo": map[string]any{"name": "relayx", "version": "1"}})
 }
 
 func (a *appServer) say(st *stream, text string) {
@@ -247,7 +247,7 @@ func (a *appServer) onRequest(st *stream, m rpcMessage) {
 	case "item/tool/requestUserInput":
 		a.reply(st, m.ID, map[string]any{"answers": map[string]any{}})
 	default:
-		a.refuse(st, m.ID, "baton cannot answer "+m.Method)
+		a.refuse(st, m.ID, "relayx cannot answer "+m.Method)
 	}
 }
 

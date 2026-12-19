@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/config"
-	"github.com/saurabhraghuvanshii/baton/internal/project"
-	"github.com/saurabhraghuvanshii/baton/internal/state"
-	"github.com/saurabhraghuvanshii/baton/internal/supervisor"
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/config"
+	"github.com/saurabhraghuvanshii/relayx/internal/project"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/supervisor"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
 // reading is one agent's usage as the CLI shows it.
@@ -130,7 +130,7 @@ func cmdUsage(args []string, out io.Writer) error {
 
 	read := func() map[string]reading {
 		got := readUsage(cfg, names)
-		// Keep the readings, so `baton status` and the next brief can use them.
+		// Keep the readings, so `relayx status` and the next brief can use them.
 		if inProject {
 			state.NewStore(paths.State).Update(func(s *state.State) error {
 				for _, r := range got {

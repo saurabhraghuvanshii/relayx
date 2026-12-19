@@ -20,20 +20,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/config"
-	"github.com/saurabhraghuvanshii/baton/internal/proc"
-	"github.com/saurabhraghuvanshii/baton/internal/project"
-	"github.com/saurabhraghuvanshii/baton/internal/state"
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/config"
+	"github.com/saurabhraghuvanshii/relayx/internal/proc"
+	"github.com/saurabhraghuvanshii/relayx/internal/project"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
-// Options are the choices a person makes for one `baton run`.
+// Options are the choices a person makes for one `relayx run`.
 type Options struct {
 	Task   string // empty means: continue the task already in the state
 	New    bool   // replace an unfinished task
 	From   string // start with this agent instead of the default
 	DryRun bool   // show the command and prompt, start nothing
-	// Interactive keeps the conversation open: after each turn baton asks
+	// Interactive keeps the conversation open: after each turn relayx asks
 	// the person for the next message instead of ending the agent.
 	Interactive bool
 }
@@ -61,7 +61,7 @@ type Supervisor struct {
 	minute, second time.Duration
 	// dryRun keeps usage readings out of the state.
 	dryRun bool
-	// outMu keeps baton's lines and the agent's output from interleaving.
+	// outMu keeps relayx's lines and the agent's output from interleaving.
 	outMu sync.Mutex
 	// midLine is true when the agent's output so far does not end in a newline.
 	midLine bool
@@ -116,7 +116,7 @@ func (s *Supervisor) say(format string, args ...any) {
 		fmt.Fprintln(s.Out)
 		s.midLine = false
 	}
-	fmt.Fprintf(s.Out, "baton | "+format+"\n", args...)
+	fmt.Fprintf(s.Out, "relayx | "+format+"\n", args...)
 }
 
 // terminal is s.Out behind the same lock as say.
@@ -149,11 +149,11 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 	fresh := false
 	switch {
 	case task == "" && st.Goal == "":
-		return Outcome{}, errors.New("there is no task to continue: run `baton run \"your task\"`")
+		return Outcome{}, errors.New("there is no task to continue: run `relayx run \"your task\"`")
 	case task == "":
 		// continue what is there
 	case unfinished && !o.New && task != st.Goal:
-		return Outcome{}, fmt.Errorf("a task is still in progress: %q\nRun `baton run` with no task to continue it, or add --new to replace it", st.Goal)
+		return Outcome{}, fmt.Errorf("a task is still in progress: %q\nRun `relayx run` with no task to continue it, or add --new to replace it", st.Goal)
 	case unfinished && task == st.Goal:
 		// same task again: continue
 	default:
@@ -178,7 +178,7 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 		if o.DryRun || s.Cfg.WaitMinutes == 0 {
 			s.reportResets(ctx)
 		}
-		return Outcome{}, fmt.Errorf("no agent in the chain (%s) can start now: each is missing or at its limit. Run `baton agents` to see why", strings.Join(s.Cfg.Chain[start:], ", "))
+		return Outcome{}, fmt.Errorf("no agent in the chain (%s) can start now: each is missing or at its limit. Run `relayx agents` to see why", strings.Join(s.Cfg.Chain[start:], ", "))
 	}
 
 	if fresh {
@@ -254,7 +254,7 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 			s.say("%s finished the task", name)
 			return s.finish(out, state.StatusDone, nil)
 		case endStopped:
-			s.say("stopped. Run `baton run` to continue from the last checkpoint")
+			s.say("stopped. Run `relayx run` to continue from the last checkpoint")
 			return s.finish(out, state.StatusStopped, nil)
 		case endFailed:
 			if s.Cfg.OnError != "handoff" {
@@ -290,13 +290,13 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 		}
 		if next < 0 {
 			if ctx.Err() != nil {
-				s.say("stopped. Run `baton run` to continue from the last checkpoint")
+				s.say("stopped. Run `relayx run` to continue from the last checkpoint")
 				return s.finish(out, state.StatusStopped, nil)
 			}
 			if s.Cfg.WaitMinutes == 0 {
 				s.reportResets(ctx)
 			}
-			s.say("the task state is saved. Run `baton run` once a limit has reset")
+			s.say("the task state is saved. Run `relayx run` once a limit has reset")
 			return s.finish(out, state.StatusExhausted, errors.New("every agent in the chain is out of quota or unavailable"))
 		}
 		s.say("%s %s. Passing the task to %s", name, reason, s.Cfg.Chain[next])
@@ -310,7 +310,7 @@ func (s *Supervisor) finish(out Outcome, status string, runErr error) (Outcome, 
 	out.Status = status
 	if _, err := s.Store.Update(func(cur *state.State) error {
 		cur.Status = status
-		// A stopped or failed run keeps its agent so `baton run` can resume there.
+		// A stopped or failed run keeps its agent so `relayx run` can resume there.
 		if status == state.StatusDone || status == state.StatusExhausted {
 			cur.Active = ""
 		}
@@ -657,7 +657,7 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 	}
 	cmd := exec.Command(path, argv...)
 	cmd.Dir = s.Paths.Root
-	cmd.Env = append(os.Environ(), "BATON_AGENT="+name, "BATON_ROOT="+s.Paths.Root)
+	cmd.Env = append(os.Environ(), "RELAYX_AGENT="+name, "RELAYX_ROOT="+s.Paths.Root)
 	for k, v := range agent.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
@@ -725,12 +725,12 @@ func (s *Supervisor) runAgent(ctx context.Context, turn int, name string, agent 
 		results, limits = st.results, st.limits
 	}
 	// In an interactive run, after a turn the person's next message goes to
-	// the agent. asking is non-nil only while baton waits for one.
+	// the agent. asking is non-nil only while relayx waits for one.
 	var asking <-chan string
 	// halt stops the agent: softly when it can be asked to checkpoint first.
 	halt := func(why string) error {
 		if st != nil {
-			// While baton waits for the person no turn is running, so there
+			// While relayx waits for the person no turn is running, so there
 			// is nothing to interrupt.
 			return s.softStop(st, cmd, done, why, asking != nil)
 		}
@@ -877,7 +877,7 @@ func (s *Supervisor) ask(name string) {
 		fmt.Fprintln(s.Out)
 	}
 	if !s.hinted {
-		fmt.Fprintf(s.Out, "baton | %s is waiting for you. Type a message; /switch passes the work to the next agent, /done ends.\n", name)
+		fmt.Fprintf(s.Out, "relayx | %s is waiting for you. Type a message; /switch passes the work to the next agent, /done ends.\n", name)
 		s.hinted = true
 	}
 	fmt.Fprint(s.Out, "you > ")
@@ -976,7 +976,7 @@ func exitCode(err error) int {
 const limitReason = "hit a usage or rate limit"
 
 // keepTail saves the end of an agent's output when it stopped on a limit
-// message or an error baton did not recognise. Real limit messages are rare
+// message or an error relayx did not recognise. Real limit messages are rare
 // and change wording; these files are what new patterns are made from.
 func (s *Supervisor) keepTail(name, reason string, tail []string) {
 	if len(tail) == 0 {
@@ -1052,18 +1052,18 @@ func buildArgs(agent config.Agent, prompt, promptFile string) ([]string, bool) {
 		}
 		a = strings.ReplaceAll(a, config.PromptPlaceholder, prompt)
 		a = strings.ReplaceAll(a, config.PromptFilePlaceholder, promptFile)
-		a = strings.ReplaceAll(a, config.BatonPlaceholder, selfPath())
+		a = strings.ReplaceAll(a, config.RelayxPlaceholder, selfPath())
 		argv = append(argv, a)
 	}
 	return argv, viaStdin
 }
 
-// selfPath is the running baton binary with forward slashes, which every OS
+// selfPath is the running relayx binary with forward slashes, which every OS
 // accepts and which need no escaping inside JSON or TOML strings.
 func selfPath() string {
 	exe, err := os.Executable()
 	if err != nil {
-		return "baton"
+		return "relayx"
 	}
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
@@ -1128,7 +1128,7 @@ func gitChanges(root string) []string {
 	var lines []string
 	for _, l := range strings.Split(string(out), "\n") {
 		l = strings.TrimRight(l, "\r")
-		// Porcelain lines are "XY path"; baton's own files are not the task's work.
+		// Porcelain lines are "XY path"; relayx's own files are not the task's work.
 		if strings.TrimSpace(l) == "" || (len(l) > 3 && strings.HasPrefix(l[3:], project.DirName+"/")) {
 			continue
 		}

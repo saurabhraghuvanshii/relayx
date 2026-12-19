@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/proc"
+	"github.com/saurabhraghuvanshii/relayx/internal/proc"
 )
 
 // Timeout bounds one probe read, start to exit.
@@ -67,7 +67,7 @@ type Claude struct {
 	Env     []string
 }
 
-const claudeRequestID = "baton-usage"
+const claudeRequestID = "relayx-usage"
 
 func (c *Claude) Read(ctx context.Context) (Snapshot, error) {
 	req := fmt.Sprintf(`{"type":"control_request","request_id":%q,"request":{"subtype":"get_usage","skip_behaviors":true}}`, claudeRequestID)
@@ -95,7 +95,7 @@ type Codex struct {
 
 func (c *Codex) Read(ctx context.Context) (Snapshot, error) {
 	lines := []string{
-		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"baton","title":null,"version":"0.1.0"},"capabilities":null}}`,
+		`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"relayx","title":null,"version":"0.1.0"},"capabilities":null}}`,
 		`{"method":"initialized"}`,
 		// No params: older app-servers reject any.
 		`{"id":2,"method":"account/rateLimits/read"}`,

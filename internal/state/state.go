@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
 // Step statuses.
@@ -109,7 +109,7 @@ type State struct {
 	Attempts   []Attempt   `json:"attempts,omitempty"`
 	Notes      []Note      `json:"notes,omitempty"`
 	// Memory is facts about the project that outlive the task: a new task
-	// and `baton reset` keep them.
+	// and `relayx reset` keep them.
 	Memory []Note `json:"memory,omitempty"`
 	// Messages are what the person said in an interactive run.
 	Messages       []Note    `json:"messages,omitempty"`

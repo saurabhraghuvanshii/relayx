@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>baton: pass a coding task between agents when one hits its limit</title>
-<meta name="description" content="baton runs Claude Code, Codex and Gemini CLI one after another on the same task. When one hits its usage limit, the next starts from a short brief instead of reading your project again.">
-<meta property="og:title" content="baton: pass the task, not the whole repo">
+<title>relayx: pass a coding task between agents when one hits its limit</title>
+<meta name="description" content="relayx runs Claude Code, Codex and Gemini CLI one after another on the same task. When one hits its usage limit, the next starts from a short brief instead of reading your project again.">
+<meta property="og:title" content="relayx: pass the task, not the whole repo">
 <meta property="og:description" content="When one coding agent hits its usage limit, the next starts from a short brief instead of reading your project again.">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#F3F4EE">
@@ -19,16 +19,16 @@
 
 <header class="top">
   <div class="wrap top-inner">
-    <a class="mark" href="#top" aria-label="baton, back to top">
+    <a class="mark" href="#top" aria-label="relayx, back to top">
       <svg class="mark-glyph" viewBox="0 0 40 20" aria-hidden="true"><rect x="2" y="5" width="36" height="10" rx="5" transform="rotate(-14 20 10)"/></svg>
-      <span>baton</span>
+      <span>relayx</span>
     </a>
     <nav class="nav" aria-label="Sections">
       <a href="#parts">How it works</a>
       <a href="#brief">The brief</a>
       <a href="#tools">Tools</a>
       <a href="#install">Run it</a>
-      <a href="https://github.com/saurabhraghuvanshii/baton">GitHub</a>
+      <a href="https://github.com/saurabhraghuvanshii/relayx">GitHub</a>
     </nav>
   </div>
 </header>
@@ -39,10 +39,10 @@
     <div class="wrap">
       <h1>Pass the task, <br>not the whole repo.</h1>
       <div class="hero-body">
-        <p class="lede">baton runs Claude Code, Codex and Gemini CLI one after another on the same task. When one hits its usage limit, the next starts from a short brief of what is done, what was decided and where to continue. It does not read your project again.</p>
+        <p class="lede">relayx runs Claude Code, Codex and Gemini CLI one after another on the same task. When one hits its usage limit, the next starts from a short brief of what is done, what was decided and where to continue. It does not read your project again.</p>
         <div class="actions">
-          <a class="btn btn-solid" href="#install">Get baton</a>
-          <a class="btn" href="https://github.com/saurabhraghuvanshii/baton">View the source</a>
+          <a class="btn btn-solid" href="#install">Get relayx</a>
+          <a class="btn" href="https://github.com/saurabhraghuvanshii/relayx">View the source</a>
         </div>
       </div>
     </div>
@@ -55,7 +55,7 @@
           <h2 id="fig1-title" class="fig-title">One task, three agents</h2>
           <div class="fig-controls">
             <div class="seg" role="group" aria-label="Compare">
-              <button type="button" class="seg-btn" data-mode="with" aria-pressed="true">With baton</button>
+              <button type="button" class="seg-btn" data-mode="with" aria-pressed="true">With relayx</button>
               <button type="button" class="seg-btn" data-mode="without" aria-pressed="false">Without</button>
             </div>
             <button type="button" class="btn btn-small" id="replay">Replay</button>
@@ -77,7 +77,7 @@
           </div>
           <div class="track-layer" aria-hidden="true">
             <span class="finish"><b>task done</b></span>
-            <span class="baton" id="baton"></span>
+            <span class="relayx" id="relayx"></span>
             <span class="tag" id="tag"></span>
           </div>
         </div>
@@ -133,10 +133,10 @@
               <rect class="s-box" x="12" y="78" width="56" height="28" rx="2"/>
               <rect class="s-box" x="92" y="78" width="56" height="28" rx="2"/>
               <rect class="s-box" x="172" y="78" width="56" height="28" rx="2"/>
-              <text x="120" y="29" text-anchor="middle">baton run</text>
+              <text x="120" y="29" text-anchor="middle">relayx run</text>
             </svg>
             <h3>Supervisor</h3>
-            <p><code>baton run</code> starts an agent and watches how it ends. An agent can't see its own quota, so the decision to switch sits outside it.</p>
+            <p><code>relayx run</code> starts an agent and watches how it ends. An agent can't see its own quota, so the decision to switch sits outside it.</p>
           </article>
           <article class="frame part">
             <svg viewBox="0 0 240 120" role="img" aria-label="A checklist that agents fill in as they work">
@@ -159,7 +159,7 @@
               <rect class="s-box" x="204" y="72" width="26" height="26" rx="2"/>
             </svg>
             <h3>Switch rule</h3>
-            <p>The agent's quota reaching 90%, a limit message at the end of its output, the agent asking to be relieved, or a time budget passes the task to the next agent in your chain. For Claude Code and Codex, baton reads the quota through the CLI's own interface, without sending a prompt.</p>
+            <p>The agent's quota reaching 90%, a limit message at the end of its output, the agent asking to be relieved, or a time budget passes the task to the next agent in your chain. For Claude Code and Codex, relayx reads the quota through the CLI's own interface, without sending a prompt.</p>
           </article>
         </div>
       </div>
@@ -171,12 +171,12 @@
       <h2 class="sec-title">What the next agent reads</h2>
       <div class="sec-body split">
         <div class="prose">
-          <p>This is a real brief from a test run. It is everything the incoming agent is told about the task, and it is about 134 tokens. With baton's instructions around it, the whole prompt was about 347.</p>
+          <p>This is a real brief from a test run. It is everything the incoming agent is told about the task, and it is about 134 tokens. With relayx's instructions around it, the whole prompt was about 347.</p>
           <p>Each list is capped and keeps the newest entries. The checkpoint is a single entry that every new one replaces, so the brief does not grow with the length of the task.</p>
-          <p class="fine">Token counts are baton's own estimate, at four characters per token.</p>
+          <p class="fine">Token counts are relayx's own estimate, at four characters per token.</p>
         </div>
         <figure class="frame doc">
-<pre tabindex="0"><b># Baton brief</b>
+<pre tabindex="0"><b># relayx brief</b>
 
 <b>## Goal</b>
 add a /health endpoint with a test
@@ -199,7 +199,7 @@ Next: write main_test.go for /health
 
 <b>## Files that matter</b>
 - main.go: router is set up in main()</pre>
-          <figcaption><b>Fig. 2.</b> Output of <code>baton brief</code> after the first agent stopped.</figcaption>
+          <figcaption><b>Fig. 2.</b> Output of <code>relayx brief</code> after the first agent stopped.</figcaption>
         </figure>
       </div>
     </div>
@@ -209,24 +209,24 @@ Next: write main_test.go for /health
     <div class="wrap">
       <h2 class="sec-title">The tools agents get</h2>
       <div class="sec-body">
-        <p class="prose-line">baton is an MCP server as well as a command. <code>baton run</code> hands it to Claude Code and Codex itself; <code>baton connect</code> registers it with Gemini CLI and Cursor. Descriptions and replies are short on purpose, because every agent pays for them in tokens.</p>
+        <p class="prose-line">relayx is an MCP server as well as a command. <code>relayx run</code> hands it to Claude Code and Codex itself; <code>relayx connect</code> registers it with Gemini CLI and Cursor. Descriptions and replies are short on purpose, because every agent pays for them in tokens.</p>
         <div class="table-scroll">
           <table class="tools">
             <thead>
               <tr><th scope="col">Tool</th><th scope="col">What the agent does with it</th></tr>
             </thead>
             <tbody>
-              <tr><th scope="row"><code>baton_brief</code></th><td>Reads the task brief first, before exploring the repository.</td></tr>
-              <tr><th scope="row"><code>baton_checkpoint</code></th><td>Records where the work stands and what comes next.</td></tr>
-              <tr><th scope="row"><code>baton_set_plan</code></th><td>Writes the plan as an ordered list of steps.</td></tr>
-              <tr><th scope="row"><code>baton_update_step</code></th><td>Marks a step todo, doing, done or dropped.</td></tr>
-              <tr><th scope="row"><code>baton_decide</code></th><td>Records a decision so the next agent does not reopen it.</td></tr>
-              <tr><th scope="row"><code>baton_touch</code></th><td>Notes a file that matters and why, so nobody has to search for it.</td></tr>
-              <tr><th scope="row"><code>baton_fail</code></th><td>Records an approach that did not work.</td></tr>
-              <tr><th scope="row"><code>baton_note</code></th><td>Saves a project fact that would otherwise be rediscovered. With <code>keep</code>, it stays for future tasks too.</td></tr>
-              <tr><th scope="row"><code>baton_set_goal</code></th><td>Sets the goal when the task changes.</td></tr>
-              <tr><th scope="row"><code>baton_handoff</code></th><td>Asks to be replaced by the next agent.</td></tr>
-              <tr><th scope="row"><code>baton_map</code></th><td>Gets the repository layout in a few lines instead of listing the tree.</td></tr>
+              <tr><th scope="row"><code>relayx_brief</code></th><td>Reads the task brief first, before exploring the repository.</td></tr>
+              <tr><th scope="row"><code>relayx_checkpoint</code></th><td>Records where the work stands and what comes next.</td></tr>
+              <tr><th scope="row"><code>relayx_set_plan</code></th><td>Writes the plan as an ordered list of steps.</td></tr>
+              <tr><th scope="row"><code>relayx_update_step</code></th><td>Marks a step todo, doing, done or dropped.</td></tr>
+              <tr><th scope="row"><code>relayx_decide</code></th><td>Records a decision so the next agent does not reopen it.</td></tr>
+              <tr><th scope="row"><code>relayx_touch</code></th><td>Notes a file that matters and why, so nobody has to search for it.</td></tr>
+              <tr><th scope="row"><code>relayx_fail</code></th><td>Records an approach that did not work.</td></tr>
+              <tr><th scope="row"><code>relayx_note</code></th><td>Saves a project fact that would otherwise be rediscovered. With <code>keep</code>, it stays for future tasks too.</td></tr>
+              <tr><th scope="row"><code>relayx_set_goal</code></th><td>Sets the goal when the task changes.</td></tr>
+              <tr><th scope="row"><code>relayx_handoff</code></th><td>Asks to be replaced by the next agent.</td></tr>
+              <tr><th scope="row"><code>relayx_map</code></th><td>Gets the repository layout in a few lines instead of listing the tree.</td></tr>
             </tbody>
           </table>
         </div>
@@ -240,7 +240,7 @@ Next: write main_test.go for /health
       <div class="sec-body">
         <dl class="facts">
           <div><dt>It runs on your machine</dt><dd>No server and no account. The task state is a JSON file inside your project.</dd></div>
-          <div><dt>It uses the agents you're signed into</dt><dd>baton starts the official command-line tools. It never reads, copies or stores a login or a token.</dd></div>
+          <div><dt>It uses the agents you're signed into</dt><dd>relayx starts the official command-line tools. It never reads, copies or stores a login or a token.</dd></div>
           <div><dt>It is one small binary</dt><dd>Written in Go with the standard library only, so there are no dependencies to audit.</dd></div>
         </dl>
       </div>
@@ -254,27 +254,27 @@ Next: write main_test.go for /health
         <ol class="steps">
           <li>
             <h3>Install</h3>
-            <div class="cmd"><pre tabindex="0"><code>git clone https://github.com/saurabhraghuvanshii/baton &amp;&amp; cd baton &amp;&amp; make install</code></pre><button type="button" class="copy">Copy</button></div>
+            <div class="cmd"><pre tabindex="0"><code>git clone https://github.com/saurabhraghuvanshii/relayx &amp;&amp; cd relayx &amp;&amp; make install</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
           <li>
             <h3>Set up your project</h3>
-            <div class="cmd"><pre tabindex="0"><code>baton init</code></pre><button type="button" class="copy">Copy</button></div>
+            <div class="cmd"><pre tabindex="0"><code>relayx init</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
           <li>
             <h3>Only for Gemini CLI or Cursor: give them the tools</h3>
-            <div class="cmd"><pre tabindex="0"><code>baton connect gemini cursor</code></pre><button type="button" class="copy">Copy</button></div>
+            <div class="cmd"><pre tabindex="0"><code>relayx connect gemini cursor</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
           <li>
             <h3>Start a task</h3>
-            <div class="cmd"><pre tabindex="0"><code>baton run "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
+            <div class="cmd"><pre tabindex="0"><code>relayx run "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
           <li>
             <h3>Or talk to it as it works</h3>
-            <div class="cmd"><pre tabindex="0"><code>baton run -i "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
+            <div class="cmd"><pre tabindex="0"><code>relayx run -i "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
         </ol>
-        <p class="fine">With <code>-i</code> you reply after each turn. If the agent runs out of quota mid-conversation, the next one gets your messages in its brief and carries on. <code>/switch</code> hands over yourself, <code>/done</code> ends. Facts that outlive a task go in with <code>baton memory add</code>.</p>
-        <p class="fine">Needs Go 1.22 or newer and at least one agent's command-line tool installed. <code>baton agents</code> shows which ones it can find, and <code>baton --usage</code> shows how much of each one's quota is used, with reset times.</p>
+        <p class="fine">With <code>-i</code> you reply after each turn. If the agent runs out of quota mid-conversation, the next one gets your messages in its brief and carries on. <code>/switch</code> hands over yourself, <code>/done</code> ends. Facts that outlive a task go in with <code>relayx memory add</code>.</p>
+        <p class="fine">Needs Go 1.22 or newer and at least one agent's command-line tool installed. <code>relayx agents</code> shows which ones it can find, and <code>relayx --usage</code> shows how much of each one's quota is used, with reset times.</p>
       </div>
     </div>
   </section>
@@ -296,9 +296,9 @@ Next: write main_test.go for /health
 
 <footer class="foot">
   <div class="wrap foot-inner">
-    <p class="foot-mark">baton</p>
-    <p class="foot-note">A command-line tool written in Go. Claude Code, Codex, Gemini CLI and Cursor are products of their own makers; baton is not affiliated with them.</p>
-    <p class="foot-links"><a href="https://github.com/saurabhraghuvanshii/baton">Source on GitHub</a><a href="https://github.com/saurabhraghuvanshii/baton#readme">Read the docs</a></p>
+    <p class="foot-mark">relayx</p>
+    <p class="foot-note">A command-line tool written in Go. Claude Code, Codex, Gemini CLI and Cursor are products of their own makers; relayx is not affiliated with them.</p>
+    <p class="foot-links"><a href="https://github.com/saurabhraghuvanshii/relayx">Source on GitHub</a><a href="https://github.com/saurabhraghuvanshii/relayx#readme">Read the docs</a></p>
   </div>
 </footer>
 

@@ -11,7 +11,7 @@ import (
 // acp drives an agent over Agent Client Protocol (JSON-RPC over stdio), which
 // Gemini CLI and others speak. A session is one conversation; session/prompt
 // runs a turn and its reply carries the stop reason; session/cancel ends a
-// turn early. baton hands the agent its MCP server in session/new, so the
+// turn early. relayx hands the agent its MCP server in session/new, so the
 // agent needs no MCP setup of its own.
 type acp struct {
 	rpc
@@ -31,7 +31,7 @@ func (a *acp) begin(st *stream, prompt string) {
 	a.mu.Unlock()
 	a.call(st, "initialize", map[string]any{
 		"protocolVersion":    1,
-		"clientInfo":         map[string]any{"name": "baton", "version": "1"},
+		"clientInfo":         map[string]any{"name": "relayx", "version": "1"},
 		"clientCapabilities": map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false},
 	})
 }
@@ -139,7 +139,7 @@ func (a *acp) onReply(st *stream, m rpcMessage, out io.Writer) {
 	case "initialize":
 		a.call(st, "session/new", map[string]any{
 			"cwd":        a.root,
-			"mcpServers": []any{map[string]any{"name": "baton", "command": selfPath(), "args": []string{"mcp"}, "env": []any{}}},
+			"mcpServers": []any{map[string]any{"name": "relayx", "command": selfPath(), "args": []string{"mcp"}, "env": []any{}}},
 		})
 	case "session/new":
 		var r struct {
@@ -176,12 +176,12 @@ func (a *acp) onReply(st *stream, m rpcMessage, out io.Writer) {
 
 // onRequest answers the agent's own requests. Nobody is at the keyboard, so
 // permission follows Gemini's auto_edit mode: reading, searching, editing and
-// baton's own tools are allowed; running commands, deleting and fetching are
-// declined once, and the agent carries on without them. baton offers no file
+// relayx's own tools are allowed; running commands, deleting and fetching are
+// declined once, and the agent carries on without them. relayx offers no file
 // system or terminal of its own.
 func (a *acp) onRequest(st *stream, m rpcMessage) {
 	if m.Method != "session/request_permission" {
-		a.refuse(st, m.ID, "baton cannot answer "+m.Method)
+		a.refuse(st, m.ID, "relayx cannot answer "+m.Method)
 		return
 	}
 	var p struct {
@@ -216,5 +216,5 @@ func allowed(kind, title string) bool {
 	case "read", "edit", "search", "think":
 		return true
 	}
-	return strings.Contains(title, "baton_")
+	return strings.Contains(title, "relayx_")
 }

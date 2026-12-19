@@ -13,24 +13,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saurabhraghuvanshii/baton/internal/config"
-	"github.com/saurabhraghuvanshii/baton/internal/project"
-	"github.com/saurabhraghuvanshii/baton/internal/state"
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/config"
+	"github.com/saurabhraghuvanshii/relayx/internal/project"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
-// The test binary doubles as a fake coding agent: when BATON_TEST_AGENT is
+// The test binary doubles as a fake coding agent: when RELAYX_TEST_AGENT is
 // set it plays that part and exits, instead of running the tests.
 func TestMain(m *testing.M) {
-	if part := os.Getenv("BATON_TEST_AGENT"); part != "" {
+	if part := os.Getenv("RELAYX_TEST_AGENT"); part != "" {
 		os.Exit(fakeAgent(part))
 	}
 	os.Exit(m.Run())
 }
 
 func fakeAgent(part string) int {
-	store := state.NewStore(project.At(os.Getenv("BATON_ROOT")).State)
-	if out := os.Getenv("BATON_TEST_PROMPT_OUT"); out != "" && len(os.Args) > 1 {
+	store := state.NewStore(project.At(os.Getenv("RELAYX_ROOT")).State)
+	if out := os.Getenv("RELAYX_TEST_PROMPT_OUT"); out != "" && len(os.Args) > 1 {
 		os.WriteFile(out, []byte(os.Args[1]), 0o644)
 	}
 	switch part {
@@ -51,7 +51,7 @@ func fakeAgent(part string) int {
 		store.Update(func(s *state.State) error {
 			s.SetPlan([]string{"schema", "handler"})
 			s.UpdateStep(1, state.Done, "")
-			s.Checkpoint = &state.Checkpoint{Summary: "schema migrated", Next: "write the handler", By: os.Getenv("BATON_AGENT")}
+			s.Checkpoint = &state.Checkpoint{Summary: "schema migrated", Next: "write the handler", By: os.Getenv("RELAYX_AGENT")}
 			return nil
 		})
 		fmt.Println("quota exceeded")
@@ -69,7 +69,7 @@ func fakeAgent(part string) int {
 		})
 		return 0
 	case "limit-once":
-		marker := filepath.Join(os.Getenv("BATON_ROOT"), ".baton", "limit-once")
+		marker := filepath.Join(os.Getenv("RELAYX_ROOT"), ".relayx", "limit-once")
 		if _, err := os.Stat(marker); err != nil {
 			os.WriteFile(marker, nil, 0o644)
 			fmt.Println("You've hit your usage limit.")
@@ -120,11 +120,11 @@ func fakeStreamAgent(part string, store *state.Store) int {
 			line := in.Text()
 			switch {
 			case strings.Contains(line, `"interrupt"`):
-				emit(`{"type":"control_response","response":{"subtype":"success","request_id":"baton-stop"}}`)
+				emit(`{"type":"control_response","response":{"subtype":"success","request_id":"relayx-stop"}}`)
 				emit(`{"type":"result","subtype":"error_during_execution","is_error":true}`)
 			case strings.Contains(line, "Stop now"):
 				store.Update(func(s *state.State) error {
-					s.Checkpoint = &state.Checkpoint{Summary: "half done, stopped cleanly", By: os.Getenv("BATON_AGENT")}
+					s.Checkpoint = &state.Checkpoint{Summary: "half done, stopped cleanly", By: os.Getenv("RELAYX_AGENT")}
 					return nil
 				})
 				emit(`{"type":"assistant","message":{"content":[{"type":"text","text":"Checkpoint written."}]}}`)
@@ -169,12 +169,12 @@ func setup(t *testing.T, parts ...string) *fixture {
 			Command: self,
 			Args:    []string{config.PromptPlaceholder},
 			Env: map[string]string{
-				"BATON_TEST_AGENT":      part,
-				"BATON_TEST_PROMPT_OUT": filepath.Join(paths.Dir, name+".prompt"),
+				"RELAYX_TEST_AGENT":      part,
+				"RELAYX_TEST_PROMPT_OUT": filepath.Join(paths.Dir, name+".prompt"),
 			},
 		}
 		if part == "missing" {
-			agent.Command = "baton-test-agent-that-does-not-exist"
+			agent.Command = "relayx-test-agent-that-does-not-exist"
 		}
 		cfg.Agents[name] = agent
 		cfg.Chain = append(cfg.Chain, name)
@@ -211,14 +211,14 @@ func TestLimitPassesTheTaskToTheNextAgent(t *testing.T) {
 		t.Fatalf("handoffs = %+v", st.Handoffs)
 	}
 	if st.Checkpoint == nil || st.Checkpoint.By != "a1" {
-		t.Errorf("checkpoint should come from a1 via BATON_AGENT: %+v", st.Checkpoint)
+		t.Errorf("checkpoint should come from a1 via RELAYX_AGENT: %+v", st.Checkpoint)
 	}
 
 	first, second := f.prompt("a1"), f.prompt("a2")
-	if !strings.HasPrefix(first, "add login") || strings.Contains(first, "# Baton brief") {
+	if !strings.HasPrefix(first, "add login") || strings.Contains(first, "# relayx brief") {
 		t.Errorf("the first agent should get the task, not a brief:\n%s", first)
 	}
-	for _, want := range []string{"taking over", "a1", "hit a usage or rate limit", "# Baton brief", "add login",
+	for _, want := range []string{"taking over", "a1", "hit a usage or rate limit", "# relayx brief", "add login",
 		"schema migrated", "Next: write the handler", "[x] 1. schema", "[ ] 2. handler"} {
 		if !strings.Contains(second, want) {
 			t.Errorf("the second agent's prompt is missing %q:\n%s", want, second)
@@ -341,12 +341,12 @@ func TestInterruptStopsAndTheNextRunResumesTheSameAgent(t *testing.T) {
 
 	// Continue with no task: it should go straight back to a2, not a1.
 	a := f.sup.Cfg.Agents["a2"]
-	a.Env["BATON_TEST_AGENT"] = "ok"
+	a.Env["RELAYX_TEST_AGENT"] = "ok"
 	res, err = f.sup.Run(context.Background(), Options{})
 	if err != nil || res.Status != state.StatusDone || res.Agent != "a2" {
 		t.Fatalf("resume: outcome = %+v, err = %v\n%s", res, err, f.out)
 	}
-	if !strings.Contains(f.prompt("a2"), "# Baton brief") {
+	if !strings.Contains(f.prompt("a2"), "# relayx brief") {
 		t.Error("a resumed agent should get the brief")
 	}
 }
@@ -361,7 +361,7 @@ func TestSecondTaskNeedsNewFlag(t *testing.T) {
 	if f.state().Goal != "first" {
 		t.Error("the first task must be untouched")
 	}
-	f.sup.Cfg.Agents["a1"].Env["BATON_TEST_AGENT"] = "ok"
+	f.sup.Cfg.Agents["a1"].Env["RELAYX_TEST_AGENT"] = "ok"
 	if _, err := f.sup.Run(context.Background(), Options{Task: "second", New: true}); err != nil {
 		t.Fatal(err)
 	}

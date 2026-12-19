@@ -14,16 +14,16 @@ import (
 	"io"
 	"sync"
 
-	"github.com/saurabhraghuvanshii/baton/internal/state"
+	"github.com/saurabhraghuvanshii/relayx/internal/state"
 )
 
 // Protocol revisions this server can speak, newest first.
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 const instructions = "Shared task memory for coding agents that take over from each other. " +
-	"Call baton_brief before exploring the repository: it says what is done, what was decided and where to continue. " +
-	"While you work, keep it current: baton_checkpoint after each meaningful step, baton_decide for choices, " +
-	"baton_touch for files that matter, baton_fail for dead ends. Keep every entry to one or two sentences."
+	"Call relayx_brief before exploring the repository: it says what is done, what was decided and where to continue. " +
+	"While you work, keep it current: relayx_checkpoint after each meaningful step, relayx_decide for choices, " +
+	"relayx_touch for files that matter, relayx_fail for dead ends. Keep every entry to one or two sentences."
 
 // Server answers MCP requests for one project.
 type Server struct {
@@ -153,7 +153,7 @@ func (s *Server) dispatch(req request) (any, *rpcError) {
 		return map[string]any{
 			"protocolVersion": negotiate(p.ProtocolVersion),
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "baton", "version": s.Version},
+			"serverInfo":      map[string]any{"name": "relayx", "version": s.Version},
 			"instructions":    instructions,
 		}, nil
 	case "ping":

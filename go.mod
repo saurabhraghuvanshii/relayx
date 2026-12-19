@@ -1,3 +1,3 @@
-module github.com/saurabhraghuvanshii/baton
+module github.com/saurabhraghuvanshii/relayx
 
 go 1.22

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/saurabhraghuvanshii/baton/internal/config"
+	"github.com/saurabhraghuvanshii/relayx/internal/config"
 )
 
 func TestLimitHitWithDefaultPatterns(t *testing.T) {

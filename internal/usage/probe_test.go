@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// The test binary doubles as a fake claude or codex: when BATON_TEST_PROBE is
+// The test binary doubles as a fake claude or codex: when RELAYX_TEST_PROBE is
 // set it plays that part instead of running the tests.
 func TestMain(m *testing.M) {
-	if part := os.Getenv("BATON_TEST_PROBE"); part != "" {
+	if part := os.Getenv("RELAYX_TEST_PROBE"); part != "" {
 		os.Exit(fakeCLI(part))
 	}
 	os.Exit(m.Run())
@@ -64,7 +64,7 @@ func fake(t *testing.T, kind, part string) Probe {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(kind, "agent", self, []string{"BATON_TEST_PROBE=" + part})
+	return New(kind, "agent", self, []string{"RELAYX_TEST_PROBE=" + part})
 }
 
 func TestClaudeProbe(t *testing.T) {
@@ -103,7 +103,7 @@ func TestProbeFailures(t *testing.T) {
 			}
 		}
 	}
-	if _, err := New(KindClaude, "a", "baton-no-such-command", nil).Read(context.Background()); err == nil {
+	if _, err := New(KindClaude, "a", "relayx-no-such-command", nil).Read(context.Background()); err == nil {
 		t.Error("missing command: want an error")
 	}
 }

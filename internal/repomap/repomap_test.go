@@ -10,7 +10,7 @@ import (
 func TestMapOfAPlainFolder(t *testing.T) {
 	root := t.TempDir()
 	for _, f := range []string{"README.md", "go.mod", "a.txt", "cmd/x/main.go", "internal/s/a.go", "internal/s/b.go", "internal/t/c.go",
-		"node_modules/pkg/i.js", ".baton/state.json"} {
+		"node_modules/pkg/i.js", ".relayx/state.json"} {
 		p := filepath.Join(root, filepath.FromSlash(f))
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte("x"), 0o644)
@@ -26,7 +26,7 @@ func TestMapOfAPlainFolder(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "node_modules") || strings.Contains(got, ".baton") {
+	if strings.Contains(got, "node_modules") || strings.Contains(got, ".relayx") {
 		t.Errorf("skipped folders listed\n%s", got)
 	}
 }

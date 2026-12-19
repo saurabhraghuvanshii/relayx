@@ -7,10 +7,10 @@ dist/
 *.test
 *.out
 
-# baton's own working state, if you run baton on this repo
-.baton/state.json
-.baton/state.json.lock
-.baton/sessions/
+# relayx's own working state, if you run relayx on this repo
+.relayx/state.json
+.relayx/state.json.lock
+.relayx/sessions/
 
 # Editors and OS
 .DS_Store

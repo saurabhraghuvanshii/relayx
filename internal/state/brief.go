@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/saurabhraghuvanshii/baton/internal/usage"
+	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
 // BriefOptions cap how much of each list goes into a brief. The newest entries
@@ -36,12 +36,12 @@ var DefaultBrief = BriefOptions{
 // instead of exploring the repository again.
 func Brief(s *State, o BriefOptions) string {
 	var b strings.Builder
-	b.WriteString("# Baton brief\n")
+	b.WriteString("# relayx brief\n")
 
 	if s.Goal != "" {
 		fmt.Fprintf(&b, "\n## Goal\n%s\n", s.Goal)
 	} else {
-		b.WriteString("\nNo goal recorded yet. Call baton_set_goal once you know the task.\n")
+		b.WriteString("\nNo goal recorded yet. Call relayx_set_goal once you know the task.\n")
 	}
 
 	var last *Handoff
