@@ -1,0 +1,168 @@
+package state
+
+import (
+	"fmt"
+	"strings"
+)
+
+// BriefOptions cap how much of each list goes into a brief. The newest entries
+// are kept, because they are the ones the next agent most needs.
+type BriefOptions struct {
+	MaxDecisions int
+	MaxFiles     int
+	MaxAttempts  int
+	MaxNotes     int
+	MaxChanged   int
+	MaxTailLines int
+}
+
+// DefaultBrief is the size used unless a caller asks for something else.
+var DefaultBrief = BriefOptions{
+	MaxDecisions: 12,
+	MaxFiles:     25,
+	MaxAttempts:  10,
+	MaxNotes:     8,
+	MaxChanged:   40,
+	MaxTailLines: 15,
+}
+
+// Brief renders the state as the short document an incoming agent reads
+// instead of exploring the repository again.
+func Brief(s *State, o BriefOptions) string {
+	var b strings.Builder
+	b.WriteString("# Baton brief\n")
+
+	if s.Goal != "" {
+		fmt.Fprintf(&b, "\n## Goal\n%s\n", s.Goal)
+	} else {
+		b.WriteString("\nNo goal recorded yet. Call baton_set_goal once you know the task.\n")
+	}
+
+	var last *Handoff
+	if n := len(s.Handoffs); n > 0 {
+		last = &s.Handoffs[n-1]
+		fmt.Fprintf(&b, "\n## Handoff\n%s stopped: %s.", last.From, last.Reason)
+		if n > 1 {
+			fmt.Fprintf(&b, " This task has changed hands %d times.", n)
+		}
+		b.WriteString("\n")
+	}
+
+	if c := s.Checkpoint; c != nil {
+		fmt.Fprintf(&b, "\n## Where things stand\n%s\n", c.Summary)
+		if c.Next != "" {
+			fmt.Fprintf(&b, "Next: %s\n", c.Next)
+		}
+		if c.By != "" {
+			fmt.Fprintf(&b, "(checkpoint by %s, %s)\n", c.By, c.At.Format("2006-01-02 15:04 MST"))
+		}
+	}
+
+	if len(s.Plan) > 0 {
+		b.WriteString("\n## Plan\n")
+		for _, st := range s.Plan {
+			fmt.Fprintf(&b, "%s %d. %s\n", stepMark(st.Status), st.ID, st.Text)
+		}
+	}
+
+	if items := tail(s.Decisions, o.MaxDecisions); len(items) > 0 {
+		b.WriteString("\n## Decisions already made\n")
+		writeOmitted(&b, len(s.Decisions), len(items))
+		for _, d := range items {
+			writeItem(&b, d.Text, d.Why)
+		}
+	}
+
+	if items := tail(s.Files, o.MaxFiles); len(items) > 0 {
+		b.WriteString("\n## Files that matter\n")
+		writeOmitted(&b, len(s.Files), len(items))
+		for _, f := range items {
+			writeItem(&b, f.Path, f.Note)
+		}
+	}
+
+	if items := tail(s.Attempts, o.MaxAttempts); len(items) > 0 {
+		b.WriteString("\n## Tried and failed (do not repeat)\n")
+		writeOmitted(&b, len(s.Attempts), len(items))
+		for _, a := range items {
+			writeItem(&b, a.What, a.Why)
+		}
+	}
+
+	if items := tail(s.Notes, o.MaxNotes); len(items) > 0 {
+		b.WriteString("\n## Notes\n")
+		writeOmitted(&b, len(s.Notes), len(items))
+		for _, n := range items {
+			writeItem(&b, n.Text, "")
+		}
+	}
+
+	if last != nil {
+		if items := head(last.Changed, o.MaxChanged); len(items) > 0 {
+			b.WriteString("\n## Uncommitted changes at handoff (git status)\n")
+			for _, line := range items {
+				fmt.Fprintf(&b, "    %s\n", line)
+			}
+			if extra := len(last.Changed) - len(items); extra > 0 {
+				fmt.Fprintf(&b, "    ... and %d more\n", extra)
+			}
+		}
+		// The raw output is only worth its tokens when the agent left no
+		// checkpoint of its own.
+		if s.Checkpoint == nil && last.Tail != "" {
+			lines := tail(strings.Split(strings.TrimRight(last.Tail, "\n"), "\n"), o.MaxTailLines)
+			fmt.Fprintf(&b, "\n## Last output from %s\n", last.From)
+			for _, line := range lines {
+				fmt.Fprintf(&b, "    %s\n", line)
+			}
+		}
+	}
+	return b.String()
+}
+
+// EstimateTokens is a rough size for a piece of text: about four characters
+// per token. It is for showing people the order of magnitude, nothing more.
+func EstimateTokens(text string) int {
+	return (len(text) + 3) / 4
+}
+
+func stepMark(status string) string {
+	switch status {
+	case Done:
+		return "[x]"
+	case Doing:
+		return "[~]"
+	case Dropped:
+		return "[-]"
+	default:
+		return "[ ]"
+	}
+}
+
+func writeItem(b *strings.Builder, text, detail string) {
+	if detail != "" {
+		fmt.Fprintf(b, "- %s: %s\n", text, detail)
+		return
+	}
+	fmt.Fprintf(b, "- %s\n", text)
+}
+
+func writeOmitted(b *strings.Builder, total, shown int) {
+	if total > shown {
+		fmt.Fprintf(b, "(%d older entries left out)\n", total-shown)
+	}
+}
+
+func tail[T any](items []T, max int) []T {
+	if max > 0 && len(items) > max {
+		return items[len(items)-max:]
+	}
+	return items
+}
+
+func head[T any](items []T, max int) []T {
+	if max > 0 && len(items) > max {
+		return items[:max]
+	}
+	return items
+}

@@ -1,0 +1,18 @@
+# Local planning notes: for you and your agents, never committed
+.plan/
+
+# Build output
+bin/
+dist/
+*.test
+*.out
+
+# baton's own working state, if you run baton on this repo
+.baton/state.json
+.baton/state.json.lock
+.baton/sessions/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

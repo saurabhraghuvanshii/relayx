@@ -1,0 +1,57 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDefaultIsValid(t *testing.T) {
+	if err := Default().Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadMergesOverDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(path, []byte(`{
+		"chain": ["codex", "mine"],
+		"agents": {"mine": {"command": "my-agent", "args": ["{{prompt}}"], "max_minutes": 5}}
+	}`), 0o644)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cfg.Chain, ",") != "codex,mine" {
+		t.Errorf("chain = %v", cfg.Chain)
+	}
+	if cfg.Agents["mine"].MaxMinutes != 5 {
+		t.Errorf("custom agent not loaded: %+v", cfg.Agents["mine"])
+	}
+	if cfg.Agents["codex"].Command != "codex" {
+		t.Error("built-in agents should stay available")
+	}
+	if cfg.TailLines == 0 || len(cfg.StrongLimit) == 0 {
+		t.Error("unset fields should keep their defaults")
+	}
+}
+
+func TestValidateNamesTheProblem(t *testing.T) {
+	cases := map[string]func(*Config){
+		"chain is empty":       func(c *Config) { c.Chain = nil },
+		"not defined":          func(c *Config) { c.Chain = []string{"ghost"} },
+		"bad limit pattern":    func(c *Config) { c.StrongLimit = []string{"("} },
+		"on_error must be":     func(c *Config) { c.OnError = "retry" },
+		"prompt_via must be":   func(c *Config) { a := c.Agents["claude"]; a.PromptVia = "file"; c.Agents["claude"] = a },
+		`"claude" has no comm`: func(c *Config) { a := c.Agents["claude"]; a.Command = ""; c.Agents["claude"] = a },
+	}
+	for want, breakIt := range cases {
+		cfg := Default()
+		breakIt(&cfg)
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want an error containing %q, got %v", want, err)
+		}
+	}
+}

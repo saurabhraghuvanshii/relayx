@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>baton: pass a coding task between agents when one hits its limit</title>
+<meta name="description" content="baton runs Claude Code, Codex and Gemini CLI one after another on the same task. When one hits its usage limit, the next starts from a short brief instead of reading your project again.">
+<meta property="og:title" content="baton: pass the task, not the whole repo">
+<meta property="og:description" content="When one coding agent hits its usage limit, the next starts from a short brief instead of reading your project again.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#F3F4EE">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="rules" aria-hidden="true"><div class="rules-inner"><span></span><span></span></div></div>
+
+<header class="top">
+  <div class="wrap top-inner">
+    <a class="mark" href="#top" aria-label="baton, back to top">
+      <svg class="mark-glyph" viewBox="0 0 40 20" aria-hidden="true"><rect x="2" y="5" width="36" height="10" rx="5" transform="rotate(-14 20 10)"/></svg>
+      <span>baton</span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#parts">How it works</a>
+      <a href="#brief">The brief</a>
+      <a href="#tools">Tools</a>
+      <a href="#install">Run it</a>
+      <a href="https://github.com/your-username/baton">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="wrap">
+      <h1>Pass the task, <br>not the whole repo.</h1>
+      <div class="hero-body">
+        <p class="lede">baton runs Claude Code, Codex and Gemini CLI one after another on the same task. When one hits its usage limit, the next starts from a short brief of what is done, what was decided and where to continue. It does not read your project again.</p>
+        <div class="actions">
+          <a class="btn btn-solid" href="#install">Get baton</a>
+          <a class="btn" href="https://github.com/your-username/baton">View the source</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="fig1-title">
+    <div class="wrap wrap-full">
+      <figure class="frame fig" id="fig1" data-mode="with">
+        <div class="fig-head">
+          <h2 id="fig1-title" class="fig-title">One task, three agents</h2>
+          <div class="fig-controls">
+            <div class="seg" role="group" aria-label="Compare">
+              <button type="button" class="seg-btn" data-mode="with" aria-pressed="true">With baton</button>
+              <button type="button" class="seg-btn" data-mode="without" aria-pressed="false">Without</button>
+            </div>
+            <button type="button" class="btn btn-small" id="replay">Replay</button>
+          </div>
+        </div>
+
+        <div class="lanes" id="lanes">
+          <div class="lane" data-lane="0">
+            <div class="lane-label"><span class="lane-num">1</span><span class="lane-name">Claude Code</span><span class="lane-status">waiting</span></div>
+            <div class="lane-track"><i class="segs"></i></div>
+          </div>
+          <div class="lane" data-lane="1">
+            <div class="lane-label"><span class="lane-num">2</span><span class="lane-name">Codex</span><span class="lane-status">waiting</span></div>
+            <div class="lane-track"><i class="segs"></i></div>
+          </div>
+          <div class="lane" data-lane="2">
+            <div class="lane-label"><span class="lane-num">3</span><span class="lane-name">Gemini CLI</span><span class="lane-status">waiting</span></div>
+            <div class="lane-track"><i class="segs"></i></div>
+          </div>
+          <div class="track-layer" aria-hidden="true">
+            <span class="finish"><b>task done</b></span>
+            <span class="baton" id="baton"></span>
+            <span class="tag" id="tag"></span>
+          </div>
+        </div>
+
+        <div class="legend" aria-hidden="true">
+          <span><i class="key key-work"></i>new work</span>
+          <span><i class="key key-read"></i>ground covered again</span>
+          <span><i class="key key-limit"></i>usage limit</span>
+          <span class="outcome" id="outcome"></span>
+        </div>
+
+        <div class="fig-panels">
+          <div class="panel" id="state-panel">
+            <h3>Shared task state</h3>
+            <div class="state-body">
+              <dl class="state">
+                <dt>Goal</dt>
+                <dd>Add a /health endpoint with a test</dd>
+                <dt>Plan</dt>
+                <dd>
+                  <ol class="plan" id="plan">
+                    <li>Add the /health route</li>
+                    <li>Write the test</li>
+                    <li>Update the README</li>
+                  </ol>
+                </dd>
+                <dt>Stands at</dt>
+                <dd><span id="checkpoint">Nothing recorded yet.</span> <span class="by" id="by"></span></dd>
+              </dl>
+              <p class="state-empty">Nothing is shared. Each agent starts from the repository and works out the task again.</p>
+            </div>
+          </div>
+          <div class="panel">
+            <h3>Terminal</h3>
+            <div class="log" id="log" role="log" aria-live="off"></div>
+          </div>
+        </div>
+
+        <figcaption><b>Fig. 1.</b> One task passing through three agents as each hits its limit. An illustration of the mechanism, not a benchmark.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec" id="parts">
+    <div class="wrap">
+      <h2 class="sec-title">Three parts, one binary</h2>
+      <div class="sec-body">
+        <div class="parts">
+          <article class="frame part">
+            <svg viewBox="0 0 240 120" role="img" aria-label="One supervisor above three agents">
+              <rect class="s-fill" x="80" y="10" width="80" height="28" rx="2"/>
+              <path class="s-line" d="M120 38v22M40 60h160M40 60v18M120 60v18M200 60v18"/>
+              <rect class="s-box" x="12" y="78" width="56" height="28" rx="2"/>
+              <rect class="s-box" x="92" y="78" width="56" height="28" rx="2"/>
+              <rect class="s-box" x="172" y="78" width="56" height="28" rx="2"/>
+              <text x="120" y="29" text-anchor="middle">baton run</text>
+            </svg>
+            <h3>Supervisor</h3>
+            <p><code>baton run</code> starts an agent and watches how it ends. An agent can't see its own quota, so the decision to switch sits outside it.</p>
+          </article>
+          <article class="frame part">
+            <svg viewBox="0 0 240 120" role="img" aria-label="A checklist that agents fill in as they work">
+              <rect class="s-box" x="50" y="8" width="140" height="104" rx="2"/>
+              <rect class="s-fill" x="64" y="24" width="12" height="12"/>
+              <rect class="s-fill" x="64" y="48" width="12" height="12"/>
+              <rect class="s-box" x="64" y="72" width="12" height="12"/>
+              <path class="s-line" d="M88 30h84M88 54h64M88 78h76M64 98h108"/>
+              <path class="s-line" d="M66.500 30l3 3 5-6M66.500 54l3 3 5-6"/>
+            </svg>
+            <h3>Shared task state</h3>
+            <p>Agents record the plan, checkpoints, decisions, files that matter and dead ends while they work. Nothing depends on a summary from an agent that has already run out.</p>
+          </article>
+          <article class="frame part">
+            <svg viewBox="0 0 240 120" role="img" aria-label="The last line of an agent's output is marked as a limit">
+              <path class="s-line s-faint" d="M24 24h150M24 44h120M24 64h168"/>
+              <rect class="s-fill" x="20" y="76" width="136" height="18"/>
+              <path class="s-line" d="M24 85h128"/>
+              <path class="s-line" d="M168 85h30M190 77l8 8-8 8"/>
+              <rect class="s-box" x="204" y="72" width="26" height="26" rx="2"/>
+            </svg>
+            <h3>Switch rule</h3>
+            <p>A limit message at the end of the output, an agent asking to be relieved, or a time budget passes the task to the next agent in your chain.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="brief">
+    <div class="wrap">
+      <h2 class="sec-title">What the next agent reads</h2>
+      <div class="sec-body split">
+        <div class="prose">
+          <p>This is a real brief from a test run. It is everything the incoming agent is told about the task, and it is about 134 tokens. With baton's instructions around it, the whole prompt was about 347.</p>
+          <p>Each list is capped and keeps the newest entries. The checkpoint is a single entry that every new one replaces, so the brief does not grow with the length of the task.</p>
+          <p class="fine">Token counts are baton's own estimate, at four characters per token.</p>
+        </div>
+        <figure class="frame doc">
+<pre tabindex="0"><b># Baton brief</b>
+
+<b>## Goal</b>
+add a /health endpoint with a test
+
+<b>## Handoff</b>
+claude stopped: hit a usage or rate limit.
+
+<b>## Where things stand</b>
+/health route added in main.go and compiles
+Next: write main_test.go for /health
+
+<b>## Plan</b>
+[x] 1. add /health route
+[ ] 2. add test
+[ ] 3. update README
+
+<b>## Decisions already made</b>
+- use net/http, no framework: only one route
+
+<b>## Files that matter</b>
+- main.go: router is set up in main()</pre>
+          <figcaption><b>Fig. 2.</b> Output of <code>baton brief</code> after the first agent stopped.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="tools">
+    <div class="wrap">
+      <h2 class="sec-title">The tools agents get</h2>
+      <div class="sec-body">
+        <p class="prose-line">baton is an MCP server as well as a command. <code>baton connect</code> registers it with each agent. Descriptions and replies are short on purpose, because every agent pays for them in tokens.</p>
+        <div class="table-scroll">
+          <table class="tools">
+            <thead>
+              <tr><th scope="col">Tool</th><th scope="col">What the agent does with it</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row"><code>baton_brief</code></th><td>Reads the task brief first, before exploring the repository.</td></tr>
+              <tr><th scope="row"><code>baton_checkpoint</code></th><td>Records where the work stands and what comes next.</td></tr>
+              <tr><th scope="row"><code>baton_set_plan</code></th><td>Writes the plan as an ordered list of steps.</td></tr>
+              <tr><th scope="row"><code>baton_update_step</code></th><td>Marks a step todo, doing, done or dropped.</td></tr>
+              <tr><th scope="row"><code>baton_decide</code></th><td>Records a decision so the next agent does not reopen it.</td></tr>
+              <tr><th scope="row"><code>baton_touch</code></th><td>Notes a file that matters and why, so nobody has to search for it.</td></tr>
+              <tr><th scope="row"><code>baton_fail</code></th><td>Records an approach that did not work.</td></tr>
+              <tr><th scope="row"><code>baton_note</code></th><td>Saves a project fact that would otherwise be rediscovered.</td></tr>
+              <tr><th scope="row"><code>baton_set_goal</code></th><td>Sets the goal when the task changes.</td></tr>
+              <tr><th scope="row"><code>baton_handoff</code></th><td>Asks to be replaced by the next agent.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="yours">
+    <div class="wrap">
+      <h2 class="sec-title">Your subscriptions stay yours</h2>
+      <div class="sec-body">
+        <dl class="facts">
+          <div><dt>It runs on your machine</dt><dd>No server and no account. The task state is a JSON file inside your project.</dd></div>
+          <div><dt>It uses the agents you're signed into</dt><dd>baton starts the official command-line tools. It never reads, copies or stores a login or a token.</dd></div>
+          <div><dt>It is one small binary</dt><dd>Written in Go with the standard library only, so there are no dependencies to audit.</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="install">
+    <div class="wrap">
+      <h2 class="sec-title">Run it</h2>
+      <div class="sec-body">
+        <ol class="steps">
+          <li>
+            <h3>Install</h3>
+            <div class="cmd"><pre tabindex="0"><code>git clone https://github.com/your-username/baton &amp;&amp; cd baton &amp;&amp; make install</code></pre><button type="button" class="copy">Copy</button></div>
+          </li>
+          <li>
+            <h3>Set up your project</h3>
+            <div class="cmd"><pre tabindex="0"><code>baton init</code></pre><button type="button" class="copy">Copy</button></div>
+          </li>
+          <li>
+            <h3>Give your agents the tools</h3>
+            <div class="cmd"><pre tabindex="0"><code>baton connect claude codex gemini</code></pre><button type="button" class="copy">Copy</button></div>
+          </li>
+          <li>
+            <h3>Start a task</h3>
+            <div class="cmd"><pre tabindex="0"><code>baton run "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
+          </li>
+        </ol>
+        <p class="fine">Needs Go 1.22 or newer and at least one agent's command-line tool installed. <code>baton agents</code> shows which ones it can find.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="limits">
+    <div class="wrap">
+      <h2 class="sec-title">What it does not do yet</h2>
+      <div class="sec-body">
+        <dl class="facts">
+          <div><dt>Interactive sessions</dt><dd><code>baton run</code> starts agents in their non-interactive mode. Driving interactive sessions through Agent Client Protocol comes next.</dd></div>
+          <div><dt>Reading your remaining quota</dt><dd>No agent reports it in a common way, so the switch happens when a limit is hit. A time budget is the only early switch.</dd></div>
+          <div><dt>A guarantee on wording</dt><dd>Limit detection reads each agent's own error text. If an agent changes it, you add a pattern to the config.</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <p class="foot-mark">baton</p>
+    <p class="foot-note">A command-line tool written in Go. Claude Code, Codex, Gemini CLI and Cursor are products of their own makers; baton is not affiliated with them.</p>
+    <p class="foot-links"><a href="https://github.com/your-username/baton">Source on GitHub</a><a href="https://github.com/your-username/baton#readme">Read the docs</a></p>
+  </div>
+</footer>
+
+<script src="app.js" defer></script>
+</body>
+</html>

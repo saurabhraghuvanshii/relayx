@@ -1,0 +1,180 @@
+// Package config holds the per-project settings: which agents exist, in what
+// order they take over, and how a limit is recognised.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+)
+
+// PromptPlaceholder is replaced in an agent's args by the prompt text.
+const PromptPlaceholder = "{{prompt}}"
+
+// PromptFilePlaceholder is replaced by the path of a file that holds the prompt.
+const PromptFilePlaceholder = "{{prompt_file}}"
+
+// Agent describes how to start one coding agent without a human at the keyboard.
+type Agent struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+	// PromptVia is "arg" (default: the prompt replaces {{prompt}} in args) or
+	// "stdin" (the prompt is written to the agent's standard input).
+	PromptVia string `json:"prompt_via,omitempty"`
+	// MaxMinutes stops the agent after this much wall-clock time and hands the
+	// work to the next agent. 0 means no time budget.
+	MaxMinutes int `json:"max_minutes,omitempty"`
+	// LimitPatterns are extra regular expressions, checked like StrongLimit.
+	LimitPatterns []string          `json:"limit_patterns,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+}
+
+// Config is the content of .baton/config.json.
+type Config struct {
+	// Chain is the order in which agents take over.
+	Chain  []string         `json:"chain"`
+	Agents map[string]Agent `json:"agents"`
+	// StrongLimit patterns mean "out of quota" wherever they appear in the last
+	// lines of an agent's output, whatever its exit code.
+	StrongLimit []string `json:"strong_limit_patterns"`
+	// WeakLimit patterns only count when the agent also exited with an error,
+	// because phrases like "rate limit" also show up in ordinary work.
+	WeakLimit []string `json:"weak_limit_patterns"`
+	// TailLines is how many final output lines are checked for limit patterns
+	// and carried into the brief.
+	TailLines int `json:"tail_lines"`
+	// GraceSeconds is how long an interrupted agent gets to exit before it is killed.
+	GraceSeconds int `json:"grace_seconds"`
+	// OnError is "stop" (default) or "handoff": what to do when an agent exits
+	// with an error that is not a limit.
+	OnError string `json:"on_error"`
+}
+
+// Default returns the settings `baton init` writes.
+func Default() Config {
+	return Config{
+		Chain: []string{"claude", "codex", "gemini"},
+		Agents: map[string]Agent{
+			"claude": {
+				Command: "claude",
+				Args:    []string{"-p", PromptPlaceholder, "--permission-mode", "acceptEdits", "--allowedTools", "mcp__baton"},
+			},
+			"codex": {
+				Command: "codex",
+				Args:    []string{"exec", "--sandbox", "workspace-write", "--skip-git-repo-check", PromptPlaceholder},
+			},
+			"gemini": {
+				Command: "gemini",
+				Args:    []string{"--approval-mode", "auto_edit", "-p", PromptPlaceholder},
+			},
+			"cursor": {
+				Command: "cursor-agent",
+				Args:    []string{"-p", PromptPlaceholder},
+			},
+		},
+		StrongLimit: []string{
+			`usage limit`,
+			`hit your (usage |session |weekly |5-hour )?limit`,
+			`limit (has been )?reached`,
+			`quota (has been )?exceeded`,
+			`exceeded your (current )?quota`,
+			`resource[_ ]exhausted`,
+			`rate_limit_error`,
+			`insufficient[_ ]quota`,
+			`out of credits`,
+		},
+		WeakLimit: []string{
+			`rate limit`,
+			`too many requests`,
+			`\b429\b`,
+			`overloaded`,
+		},
+		TailLines:    30,
+		GraceSeconds: 20,
+		OnError:      "stop",
+	}
+}
+
+// Load reads and validates a config file.
+func Load(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	// Start from the defaults so a config file only has to state what differs.
+	// Agents merge entry by entry: redefining one keeps the built-in others.
+	cfg := Default()
+	agents := cfg.Agents
+	cfg.Agents = nil
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	for name, a := range cfg.Agents {
+		agents[name] = a
+	}
+	cfg.Agents = agents
+	if err := cfg.Validate(); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// Save writes the config as indented JSON.
+func Save(path string, cfg Config) error {
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+// Validate reports the first problem that would stop a run.
+func (c Config) Validate() error {
+	if len(c.Chain) == 0 {
+		return errors.New("chain is empty: list at least one agent")
+	}
+	for _, name := range c.Chain {
+		a, ok := c.Agents[name]
+		if !ok {
+			return fmt.Errorf("chain names agent %q, which is not defined under agents", name)
+		}
+		if a.Command == "" {
+			return fmt.Errorf("agent %q has no command", name)
+		}
+		switch a.PromptVia {
+		case "", "arg", "stdin":
+		default:
+			return fmt.Errorf("agent %q: prompt_via must be \"arg\" or \"stdin\", not %q", name, a.PromptVia)
+		}
+		if _, err := Compile(a.LimitPatterns); err != nil {
+			return fmt.Errorf("agent %q: %w", name, err)
+		}
+	}
+	if _, err := Compile(c.StrongLimit); err != nil {
+		return err
+	}
+	if _, err := Compile(c.WeakLimit); err != nil {
+		return err
+	}
+	switch c.OnError {
+	case "", "stop", "handoff":
+	default:
+		return fmt.Errorf("on_error must be \"stop\" or \"handoff\", not %q", c.OnError)
+	}
+	return nil
+}
+
+// Compile turns patterns into case-insensitive regular expressions.
+func Compile(patterns []string) ([]*regexp.Regexp, error) {
+	out := make([]*regexp.Regexp, 0, len(patterns))
+	for _, p := range patterns {
+		re, err := regexp.Compile("(?i)" + p)
+		if err != nil {
+			return nil, fmt.Errorf("bad limit pattern %q: %w", p, err)
+		}
+		out = append(out, re)
+	}
+	return out, nil
+}

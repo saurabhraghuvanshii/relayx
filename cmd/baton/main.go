@@ -1,0 +1,370 @@
+// Command baton passes a coding task from one agent to the next when the
+// first runs out of quota, without the next one re-reading the project.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"baton/internal/config"
+	"baton/internal/mcp"
+	"baton/internal/project"
+	"baton/internal/state"
+	"baton/internal/supervisor"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "0.1.0-dev"
+
+const usage = `baton passes a coding task from one agent to the next when the first
+runs out of quota, without the next one re-reading the project.
+
+Usage:
+  baton init                 set up baton in this project
+  baton connect [agent...]   register the baton MCP server with your agents
+  baton run "task"           work on a task, switching agents on a limit
+  baton run                  continue the current task
+  baton status               show the task state
+  baton brief                print what the next agent would be given
+  baton agents               show the chain and which agents are installed
+  baton reset --yes          forget the current task
+  baton mcp                  run the MCP server (agents start this themselves)
+  baton version
+
+Run flags:
+  --from <agent>   start with this agent instead of the first in the chain
+  --new            replace an unfinished task
+  --dry-run        show the command and prompt without starting anything
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stdout, usage)
+		return 0
+	}
+	var err error
+	code := 0
+	switch cmd, rest := args[0], args[1:]; cmd {
+	case "init":
+		err = cmdInit(rest, stdout)
+	case "connect":
+		err = cmdConnect(rest, stdout)
+	case "run":
+		code, err = cmdRun(rest, stdout)
+	case "status":
+		err = cmdStatus(stdout)
+	case "brief":
+		err = cmdBrief(stdout)
+	case "agents":
+		err = cmdAgents(stdout)
+	case "reset":
+		err = cmdReset(rest, stdout)
+	case "mcp":
+		err = cmdMCP()
+	case "version", "--version", "-v":
+		fmt.Fprintln(stdout, "baton", version)
+	case "help", "--help", "-h":
+		fmt.Fprint(stdout, usage)
+	default:
+		fmt.Fprintf(stderr, "baton: unknown command %q\n\n%s", cmd, usage)
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "baton:", err)
+		if code == 0 {
+			code = 1
+		}
+	}
+	return code
+}
+
+// parse reads flags that may come before or after positional arguments.
+func parse(fs *flag.FlagSet, args []string) ([]string, error) {
+	fs.SetOutput(io.Discard)
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return positional, nil
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
+}
+
+func open() (project.Paths, config.Config, error) {
+	wd, err := os.Getwd()
+	if err != nil {
+		return project.Paths{}, config.Config{}, err
+	}
+	paths, err := project.Find(wd)
+	if err != nil {
+		return project.Paths{}, config.Config{}, err
+	}
+	// No silent defaults here: `baton run` starts programs that edit files, so
+	// it should only ever use a chain the person has seen.
+	cfg, err := config.Load(paths.Config)
+	if errors.Is(err, os.ErrNotExist) {
+		return paths, cfg, fmt.Errorf("%s is missing: run `baton init` to create it", rel(paths.Config))
+	}
+	return paths, cfg, err
+}
+
+func cmdInit(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	chain := fs.String("chain", "", "comma-separated agent order, for example claude,codex")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	paths := project.At(wd)
+	// Check the chain before touching the disk, so a typo leaves nothing behind.
+	cfg := config.Default()
+	if *chain != "" {
+		cfg.Chain = splitList(*chain)
+	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("%w\nBuilt-in agents: claude, codex, gemini, cursor. Add others to .baton/config.json after init", err)
+	}
+	if err := os.MkdirAll(paths.Sessions, 0o755); err != nil {
+		return err
+	}
+	// The task state is local working memory; the config is worth sharing.
+	ignore := "state.json\nstate.json.lock\n*.tmp\nsessions/\n"
+	if err := os.WriteFile(filepath.Join(paths.Dir, ".gitignore"), []byte(ignore), 0o644); err != nil {
+		return err
+	}
+	if _, err := os.Stat(paths.Config); err == nil {
+		fmt.Fprintf(out, "%s already exists, left as it is\n", rel(paths.Config))
+	} else {
+		if err := config.Save(paths.Config, cfg); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "wrote %s (chain: %s)\n", rel(paths.Config), strings.Join(cfg.Chain, " -> "))
+	}
+	fmt.Fprint(out, `
+Next:
+  1. baton agents            check which agents baton can find
+  2. baton connect claude    give each agent the baton tools (see `+"`baton connect`"+` for the others)
+  3. baton run "your task"
+`)
+	return nil
+}
+
+func cmdRun(args []string, out io.Writer) (int, error) {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	var o supervisor.Options
+	fs.StringVar(&o.From, "from", "", "")
+	fs.BoolVar(&o.New, "new", false, "")
+	fs.BoolVar(&o.DryRun, "dry-run", false, "")
+	positional, err := parse(fs, args)
+	if err != nil {
+		return 1, err
+	}
+	o.Task = strings.Join(positional, " ")
+	paths, cfg, err := open()
+	if err != nil {
+		return 1, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return 1, err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	res, err := supervisor.New(paths, cfg, out).Run(ctx, o)
+	switch res.Status {
+	case state.StatusExhausted:
+		return 2, err
+	case state.StatusStopped:
+		return 130, err
+	}
+	if err != nil {
+		return 1, err
+	}
+	return 0, nil
+}
+
+func cmdStatus(out io.Writer) error {
+	paths, _, err := open()
+	if err != nil {
+		return err
+	}
+	st, err := state.NewStore(paths.State).Load()
+	if err != nil {
+		return err
+	}
+	if st.Goal == "" {
+		fmt.Fprintln(out, "No task yet. Start one with: baton run \"your task\"")
+		return nil
+	}
+	fmt.Fprintf(out, "Goal:      %s\n", st.Goal)
+	fmt.Fprintf(out, "Status:    %s", st.Status)
+	if st.Active != "" {
+		fmt.Fprintf(out, " (%s)", st.Active)
+	}
+	fmt.Fprintln(out)
+	if len(st.Plan) > 0 {
+		done := 0
+		for _, s := range st.Plan {
+			if s.Status == state.Done {
+				done++
+			}
+		}
+		fmt.Fprintf(out, "Plan:      %d of %d steps done\n", done, len(st.Plan))
+	}
+	if c := st.Checkpoint; c != nil {
+		fmt.Fprintf(out, "Stands at: %s\n", c.Summary)
+		if c.Next != "" {
+			fmt.Fprintf(out, "Next:      %s\n", c.Next)
+		}
+	}
+	for _, h := range st.Handoffs {
+		to := h.To
+		if to == "" {
+			to = "nobody (chain ended)"
+		}
+		fmt.Fprintf(out, "Handoff:   %s -> %s, %s (%s)\n", h.From, to, h.Reason, h.At.Local().Format("Jan 2 15:04"))
+	}
+	fmt.Fprintf(out, "Memory:    %d decisions, %d files, %d dead ends, %d notes\n",
+		len(st.Decisions), len(st.Files), len(st.Attempts), len(st.Notes))
+	fmt.Fprintf(out, "Brief:     about %d tokens (see `baton brief`)\n", state.EstimateTokens(state.Brief(st, state.DefaultBrief)))
+	return nil
+}
+
+func cmdBrief(out io.Writer) error {
+	paths, _, err := open()
+	if err != nil {
+		return err
+	}
+	st, err := state.NewStore(paths.State).Load()
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(out, state.Brief(st, state.DefaultBrief))
+	return nil
+}
+
+func cmdAgents(out io.Writer) error {
+	_, cfg, err := open()
+	if errors.Is(err, project.ErrNotFound) {
+		cfg, err = config.Default(), nil
+	}
+	if err != nil {
+		return err
+	}
+	inChain := map[string]bool{}
+	fmt.Fprintln(out, "Chain (the order agents take over):")
+	for i, name := range cfg.Chain {
+		inChain[name] = true
+		fmt.Fprintf(out, "  %d. %-8s %s\n", i+1, name, found(cfg.Agents[name].Command))
+	}
+	var others []string
+	for name := range cfg.Agents {
+		if !inChain[name] {
+			others = append(others, name)
+		}
+	}
+	if len(others) > 0 {
+		sort.Strings(others)
+		fmt.Fprintln(out, "Defined but not in the chain:")
+		for _, name := range others {
+			fmt.Fprintf(out, "     %-8s %s\n", name, found(cfg.Agents[name].Command))
+		}
+	}
+	return nil
+}
+
+func found(command string) string {
+	path, err := exec.LookPath(command)
+	if err != nil {
+		return fmt.Sprintf("not installed (looked for %q on PATH)", command)
+	}
+	return path
+}
+
+func cmdReset(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("reset", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	paths, _, err := open()
+	if err != nil {
+		return err
+	}
+	st, err := state.NewStore(paths.State).Load()
+	if err != nil {
+		return err
+	}
+	if st.Goal == "" {
+		fmt.Fprintln(out, "There is no task to forget.")
+		return nil
+	}
+	if !*yes {
+		fmt.Fprintf(out, "This forgets the task %q and everything recorded for it.\nSession logs in %s are kept. Run `baton reset --yes` to go ahead.\n", st.Goal, rel(paths.Sessions))
+		return nil
+	}
+	if err := os.Remove(paths.State); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	fmt.Fprintln(out, "Task forgotten.")
+	return nil
+}
+
+func cmdMCP() error {
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	paths, err := project.Find(wd)
+	if err != nil {
+		return err
+	}
+	srv := &mcp.Server{
+		Store:   state.NewStore(paths.State),
+		Version: version,
+		Agent:   os.Getenv("BATON_AGENT"),
+	}
+	return srv.Serve(os.Stdin, os.Stdout)
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// rel shortens a path for display when it is inside the working directory.
+func rel(path string) string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return path
+	}
+	if r := strings.TrimPrefix(path, wd+string(os.PathSeparator)); r != path {
+		return r
+	}
+	return path
+}
