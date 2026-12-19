@@ -36,10 +36,16 @@ Usage:
   baton status               show the task state
   baton brief                print what the next agent would be given
   baton agents               show the chain, which agents are installed, and their usage
-  baton usage [--json]       read each agent's quota now (costs no quota)
+  baton usage                show how much of each agent's quota is used
+                             (also: baton --usage). Reading costs no quota
   baton reset --yes          forget the current task
   baton mcp                  run the MCP server (agents start this themselves)
   baton version
+
+Usage flags:
+  --watch          keep the screen open and refresh it
+  --every <sec>    how often --watch refreshes (default 60)
+  --json           print the readings as JSON
 
 Run flags:
   --from <agent>   start with this agent instead of the first in the chain
@@ -71,7 +77,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdBrief(stdout)
 	case "agents":
 		err = cmdAgents(stdout)
-	case "usage":
+	case "usage", "--usage":
 		err = cmdUsage(rest, stdout)
 	case "reset":
 		err = cmdReset(rest, stdout)

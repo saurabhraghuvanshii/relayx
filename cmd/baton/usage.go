@@ -7,7 +7,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"os/signal"
 	"sort"
 	"sync"
 	"time"
@@ -103,8 +105,13 @@ func agentNames(cfg config.Config) (chain, others []string) {
 func cmdUsage(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("usage", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "")
+	watch := fs.Bool("watch", false, "")
+	every := fs.Int("every", 60, "")
 	if _, err := parse(fs, args); err != nil {
 		return err
+	}
+	if *watch && *asJSON {
+		return errors.New("--watch and --json do not go together: pick one")
 	}
 	paths, cfg, err := open()
 	inProject := err == nil
@@ -116,21 +123,29 @@ func cmdUsage(args []string, out io.Writer) error {
 	}
 	chain, others := agentNames(cfg)
 	names := append(append([]string(nil), chain...), others...)
-	got := readUsage(cfg, names)
+	inChain := map[string]bool{}
+	for _, n := range chain {
+		inChain[n] = true
+	}
 
-	// Keep the readings, so `baton status` and the next brief can use them.
-	if inProject {
-		state.NewStore(paths.State).Update(func(s *state.State) error {
-			for _, r := range got {
-				if r.Usage != nil {
-					s.SetUsage(*r.Usage)
+	read := func() map[string]reading {
+		got := readUsage(cfg, names)
+		// Keep the readings, so `baton status` and the next brief can use them.
+		if inProject {
+			state.NewStore(paths.State).Update(func(s *state.State) error {
+				for _, r := range got {
+					if r.Usage != nil {
+						s.SetUsage(*r.Usage)
+					}
 				}
-			}
-			return nil
-		})
+				return nil
+			})
+		}
+		return got
 	}
 
 	if *asJSON {
+		got := read()
 		list := make([]reading, 0, len(names))
 		for _, n := range names {
 			list = append(list, got[n])
@@ -139,9 +154,31 @@ func cmdUsage(args []string, out io.Writer) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(list)
 	}
-	now := time.Now()
-	for _, n := range names {
-		fmt.Fprintf(out, "%-8s %s\n", n, got[n].line(now))
+
+	p := colors(out)
+	if !*watch {
+		renderUsage(out, cfg, names, read(), inChain, time.Now(), p)
+		return nil
 	}
-	return nil
+
+	// --watch: redraw until Ctrl+C. A read costs no quota but starts each
+	// CLI once, so do not refresh too often.
+	if *every < 15 {
+		*every = 15
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	tick := time.NewTicker(time.Duration(*every) * time.Second)
+	defer tick.Stop()
+	for {
+		got := read()
+		fmt.Fprint(out, "\x1b[H\x1b[2J")
+		renderUsage(out, cfg, names, got, inChain, time.Now(), p)
+		fmt.Fprintf(out, "\n  %srefreshes every %ds · Ctrl+C to quit%s\n", p.dim, *every, p.reset)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
 }

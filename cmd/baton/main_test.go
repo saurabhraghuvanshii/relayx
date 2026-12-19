@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/saurabhraghuvanshii/baton/internal/config"
+	"github.com/saurabhraghuvanshii/baton/internal/usage"
 )
 
 func TestFlagsWorkBeforeAndAfterTheTask(t *testing.T) {
@@ -72,5 +76,36 @@ func TestUnknownCommandExplainsItself(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run([]string{"frobnicate"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "unknown command") {
 		t.Errorf("code=%d stderr=%q", code, errOut.String())
+	}
+}
+
+func TestUsageScreen(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.Local)
+	cfg := config.Default()
+	got := map[string]reading{
+		"claude": {Agent: "claude", Installed: true, Usage: &usage.Snapshot{Available: true, Plan: "max", Windows: []usage.Window{
+			{Name: "weekly", UsedPercent: 61, Minutes: 10080, ResetsAt: now.Add(50 * time.Hour)},
+			{Name: "session", UsedPercent: 93, Minutes: 300, ResetsAt: now.Add(90 * time.Minute)},
+		}}},
+		"codex":  {Agent: "codex", Installed: true, Error: "codex says: sign in"},
+		"gemini": {Agent: "gemini"},
+	}
+	var b bytes.Buffer
+	renderUsage(&b, cfg, []string{"claude", "codex", "gemini"}, got, map[string]bool{"claude": true}, now, palette{})
+	out := b.String()
+	for _, want := range []string{
+		"max plan · hands off at 90%",
+		"session        ██████████████████████░░  93%   resets 13:30 (in 1h 30m)",
+		"weekly         ███████████████░░░░░░┊░░  61%   resets Dec 21 14:00 (in 2d 2h)",
+		"codex    usage not reported: codex says: sign in",
+		"gemini   not installed",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	// The session window comes first: shorter windows on top.
+	if strings.Index(out, "session") > strings.Index(out, "weekly") {
+		t.Errorf("windows out of order\n%s", out)
 	}
 }

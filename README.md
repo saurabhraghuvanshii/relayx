@@ -90,12 +90,32 @@ baton run "your task"
 | `baton status` | Shows the goal, progress, handoffs and brief size |
 | `baton brief` | Prints what the next agent would be given |
 | `baton agents` | Shows the chain, which agents are installed, and their usage |
-| `baton usage [--json]` | Reads each agent's quota now. Costs no quota |
+| `baton usage` (or `baton --usage`) | Shows each agent's quota as bars, with reset times. Costs no quota |
+| `baton usage --watch [--every 60]` | Keeps the usage screen open and refreshes it |
+| `baton usage --json` | The same readings as JSON, for scripts and editors |
 | `baton reset --yes` | Forgets the current task |
 | `baton mcp` | Runs the MCP server. Agents start this themselves |
 
 `baton run` exits with 0 when the task is finished, 2 when every agent in the
 chain is out of quota, 130 when you interrupt it, and 1 on any other error.
+
+### Checking usage
+
+```
+$ baton --usage
+baton usage  Dec 19 16:07
+
+  claude   max plan · hands off at 90%
+    session        ██████████████████████░░  93%   resets 17:31 (in 1h 24m)
+    weekly         ███████████████░░░░░░┊░░  61%   resets Dec 24 18:07 (in 5d 2h)
+  codex    plus plan · hands off at 90%
+    session        ███████████████████░░┊░░  78%   resets 19:27 (in 3h 20m)
+    weekly         █████░░░░░░░░░░░░░░░░┊░░  22%   resets Dec 26 08:07 (in 6d 16h)
+  gemini   usage not reported by this agent
+```
+
+The `┊` mark is where baton hands the task on. Bars are green, then yellow
+from 75%, then red at the handoff point. Set `NO_COLOR=1` to turn colour off.
 
 ### Using it by hand
 
