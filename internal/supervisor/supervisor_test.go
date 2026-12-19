@@ -180,7 +180,10 @@ func setup(t *testing.T, parts ...string) *fixture {
 		cfg.Chain = append(cfg.Chain, name)
 	}
 	out := &bytes.Buffer{}
-	return &fixture{t: t, sup: New(paths, cfg, out), out: out, paths: paths}
+	sup := New(paths, cfg, out)
+	// Never read the person's real global memory in a test.
+	sup.User = state.NewUserStore(filepath.Join(t.TempDir(), "memory.json"))
+	return &fixture{t: t, sup: sup, out: out, paths: paths}
 }
 
 func (f *fixture) state() *state.State {
@@ -223,6 +226,40 @@ func TestLimitPassesTheTaskToTheNextAgent(t *testing.T) {
 		if !strings.Contains(second, want) {
 			t.Errorf("the second agent's prompt is missing %q:\n%s", want, second)
 		}
+	}
+}
+
+func TestNewTaskStartsWithWhatRelayxRemembers(t *testing.T) {
+	f := setup(t, "ok")
+	f.sup.Store.Update(func(s *state.State) error {
+		s.Goal = "old task"
+		s.Notes = []state.Note{{Text: "old note"}}
+		s.SetAbout("relayx: a Go CLI that hands tasks between agents")
+		s.Remember(state.Note{Text: "run make test"})
+		return nil
+	})
+	f.sup.User.Update(func(m *state.UserMemory) error {
+		m.Remember(state.Note{Text: "prefers the Go standard library"})
+		return nil
+	})
+	if _, err := f.sup.Run(context.Background(), Options{Task: "add login", New: true, DryRun: true}); err != nil {
+		t.Fatalf("%v\n%s", err, f.out)
+	}
+	if dry := f.out.String(); !strings.Contains(dry, "a Go CLI") || !strings.Contains(dry, "run make test") {
+		t.Errorf("the dry run should show the same prompt:\n%s", dry)
+	}
+	if _, err := f.sup.Run(context.Background(), Options{Task: "add login", New: true}); err != nil {
+		t.Fatalf("%v\n%s", err, f.out)
+	}
+	got := f.prompt("a1")
+	for _, want := range []string{"add login", "## This project", "a Go CLI", "run make test", "prefers the Go standard library", "scope user"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("first prompt is missing %q:\n%s", want, got)
+		}
+	}
+	st := f.state()
+	if st.About == "" || len(st.Memory) != 1 || len(st.Notes) != 0 {
+		t.Errorf("a new task should keep the summary and memory and drop the notes: %+v", st)
 	}
 }
 

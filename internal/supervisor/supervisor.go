@@ -50,7 +50,9 @@ type Supervisor struct {
 	Paths project.Paths
 	Cfg   config.Config
 	Store *state.Store
-	Out   io.Writer
+	// User is the person's global memory, shown in every prompt.
+	User *state.UserStore
+	Out  io.Writer
 	// LookPath finds an agent's executable; tests replace it.
 	LookPath func(string) (string, error)
 	// Probes overrides the usage probe per agent name; tests set it. Agents
@@ -101,6 +103,7 @@ func New(paths project.Paths, cfg config.Config, out io.Writer) *Supervisor {
 		Paths:    paths,
 		Cfg:      cfg,
 		Store:    state.NewStore(paths.State),
+		User:     state.DefaultUserStore(),
 		Out:      out,
 		LookPath: exec.LookPath,
 		minute:   time.Minute,
@@ -182,7 +185,7 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 	}
 
 	if fresh {
-		st = state.New()
+		st = st.Lasting()
 		st.Goal = task
 		st.Session = s.Store.Now().UTC().Format("20060102-150405")
 	}
@@ -205,9 +208,8 @@ func (s *Supervisor) Run(ctx context.Context, o Options) (Outcome, error) {
 	if fresh {
 		goal, session := st.Goal, st.Session
 		if _, err := s.Store.Update(func(cur *state.State) error {
-			usage, memory := cur.Usage, cur.Memory
-			*cur = *state.New()
-			cur.Goal, cur.Session, cur.Usage, cur.Memory = goal, session, usage, memory
+			*cur = *cur.Lasting()
+			cur.Goal, cur.Session = goal, session
 			return nil
 		}); err != nil {
 			return Outcome{}, err
@@ -322,10 +324,11 @@ func (s *Supervisor) finish(out Outcome, status string, runErr error) (Outcome, 
 }
 
 func (s *Supervisor) promptFor(st *state.State, first bool) string {
+	prefs := s.User.Prefs()
 	if first {
-		return kickoffPrompt(st.Goal)
+		return kickoffPrompt(st.Goal, state.Context(st, prefs, state.DefaultBrief))
 	}
-	return continuePrompt(st)
+	return continuePrompt(st, prefs)
 }
 
 // startIndex picks where in the chain to begin.

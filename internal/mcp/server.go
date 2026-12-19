@@ -27,7 +27,10 @@ const instructions = "Shared task memory for coding agents that take over from e
 
 // Server answers MCP requests for one project.
 type Server struct {
-	Store   *state.Store
+	Store *state.Store
+	// User is the person's global memory. Nil means none: the brief leaves
+	// it out and scope user is refused.
+	User    *state.UserStore
 	Version string
 	// Agent names who is writing. When empty, the name the client gives in
 	// initialize is used.

@@ -38,9 +38,13 @@ Usage:
   relayx agents               show the chain, which agents are installed, and their usage
   relayx usage                show how much of each agent's quota is used
                               (also: relayx --usage). Reading costs no quota
-  relayx memory               list what relayx remembers across tasks
-  relayx memory add "fact"    remember a fact for every future task
-  relayx memory forget <n>    drop fact number n
+  relayx memory               show the project summary, project facts and your preferences
+  relayx memory about "text"  say what this project is
+  relayx memory add "fact"    remember a fact about this project
+  relayx memory add --global "preference"
+                              remember a preference of yours for every project
+  relayx memory forget [--global] <n>
+                              drop fact or preference number n
   relayx reset --yes          forget the current task (memory and usage stay)
   relayx mcp                  run the MCP server (agents start this themselves)
   relayx version
@@ -272,7 +276,7 @@ func cmdStatus(out io.Writer) error {
 	}
 	fmt.Fprintf(out, "Memory:    %d decisions, %d files, %d dead ends, %d notes\n",
 		len(st.Decisions), len(st.Files), len(st.Attempts), len(st.Notes))
-	fmt.Fprintf(out, "Brief:     about %d tokens (see `relayx brief`)\n", state.EstimateTokens(state.Brief(st, state.DefaultBrief)))
+	fmt.Fprintf(out, "Brief:     about %d tokens (see `relayx brief`)\n", state.EstimateTokens(state.Brief(st, state.DefaultUserStore().Prefs(), state.DefaultBrief)))
 	return nil
 }
 
@@ -285,7 +289,7 @@ func cmdBrief(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(out, state.Brief(st, state.DefaultBrief))
+	fmt.Fprint(out, state.Brief(st, state.DefaultUserStore().Prefs(), state.DefaultBrief))
 	return nil
 }
 
@@ -348,14 +352,12 @@ func cmdReset(args []string, out io.Writer) error {
 	}
 	// The task goes; what outlives a task stays.
 	if _, err := state.NewStore(paths.State).Update(func(cur *state.State) error {
-		memory, usage := cur.Memory, cur.Usage
-		*cur = *state.New()
-		cur.Memory, cur.Usage = memory, usage
+		*cur = *cur.Lasting()
 		return nil
 	}); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Task forgotten. Project memory and usage readings are kept.")
+	fmt.Fprintln(out, "Task forgotten. The project summary, project memory and usage readings are kept.")
 	return nil
 }
 
@@ -370,6 +372,7 @@ func cmdMCP() error {
 	}
 	srv := &mcp.Server{
 		Store:   state.NewStore(paths.State),
+		User:    state.DefaultUserStore(),
 		Version: version,
 		Agent:   os.Getenv("RELAYX_AGENT"),
 	}

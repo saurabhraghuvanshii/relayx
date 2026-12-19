@@ -16,6 +16,7 @@ type BriefOptions struct {
 	MaxNotes     int
 	MaxMessages  int
 	MaxMemory    int
+	MaxPrefs     int
 	MaxChanged   int
 	MaxTailLines int
 }
@@ -28,13 +29,15 @@ var DefaultBrief = BriefOptions{
 	MaxNotes:     8,
 	MaxMessages:  5,
 	MaxMemory:    15,
+	MaxPrefs:     15,
 	MaxChanged:   40,
 	MaxTailLines: 15,
 }
 
 // Brief renders the state as the short document an incoming agent reads
-// instead of exploring the repository again.
-func Brief(s *State, o BriefOptions) string {
+// instead of exploring the repository again. prefs is the person's global
+// memory, the same in every project.
+func Brief(s *State, prefs []Note, o BriefOptions) string {
 	var b strings.Builder
 	b.WriteString("# relayx brief\n")
 
@@ -43,6 +46,7 @@ func Brief(s *State, o BriefOptions) string {
 	} else {
 		b.WriteString("\nNo goal recorded yet. Call relayx_set_goal once you know the task.\n")
 	}
+	writeAbout(&b, s)
 
 	var last *Handoff
 	if n := len(s.Handoffs); n > 0 {
@@ -106,13 +110,7 @@ func Brief(s *State, o BriefOptions) string {
 		}
 	}
 
-	if items := tail(s.Memory, o.MaxMemory); len(items) > 0 {
-		b.WriteString("\n## Project memory (from earlier tasks)\n")
-		writeOmitted(&b, len(s.Memory), len(items))
-		for _, n := range items {
-			writeItem(&b, n.Text, "")
-		}
-	}
+	writeMemory(&b, s, prefs, o)
 
 	if items := tail(s.Notes, o.MaxNotes); len(items) > 0 {
 		b.WriteString("\n## Notes\n")
@@ -143,6 +141,41 @@ func Brief(s *State, o BriefOptions) string {
 		}
 	}
 	return b.String()
+}
+
+// Context is what a new task's first agent learns before it starts: what the
+// project is, what the person prefers and what earlier tasks found out. It is
+// "" when there is nothing to say beyond the hint to write a summary.
+func Context(s *State, prefs []Note, o BriefOptions) string {
+	var b strings.Builder
+	writeAbout(&b, s)
+	writeMemory(&b, s, prefs, o)
+	return b.String()
+}
+
+func writeAbout(b *strings.Builder, s *State) {
+	if s.About != "" {
+		fmt.Fprintf(b, "\n## This project\n%s\n", s.About)
+		return
+	}
+	b.WriteString("\nNo project summary yet. Once you know what this project is, save one with relayx_note scope about.\n")
+}
+
+func writeMemory(b *strings.Builder, s *State, prefs []Note, o BriefOptions) {
+	if items := tail(s.Memory, o.MaxMemory); len(items) > 0 {
+		b.WriteString("\n## Project memory (from earlier tasks)\n")
+		writeOmitted(b, len(s.Memory), len(items))
+		for _, n := range items {
+			writeItem(b, n.Text, "")
+		}
+	}
+	if items := tail(prefs, o.MaxPrefs); len(items) > 0 {
+		b.WriteString("\n## The person's preferences (all projects; follow unless the task says otherwise)\n")
+		writeOmitted(b, len(prefs), len(items))
+		for _, n := range items {
+			writeItem(b, n.Text, "")
+		}
+	}
 }
 
 // quotaLine is one line on the incoming agent's own quota, from its latest

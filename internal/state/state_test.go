@@ -126,7 +126,7 @@ func TestBriefCarriesWhatTheNextAgentNeeds(t *testing.T) {
 	s.Handoffs = append(s.Handoffs, Handoff{From: "claude", To: "codex", Reason: "hit a usage or rate limit",
 		Changed: []string{" M auth/schema.sql"}, Tail: "raw output"})
 
-	b := Brief(s, DefaultBrief)
+	b := Brief(s, nil, DefaultBrief)
 	for _, want := range []string{
 		"add login", "claude stopped: hit a usage or rate limit", "schema migrated", "Next: write the handler",
 		"[x] 1. schema", "[~] 2. handler", "[ ] 3. tests",
@@ -146,7 +146,7 @@ func TestBriefFallsBackToOutputWithoutCheckpoint(t *testing.T) {
 	s := New()
 	s.Goal = "x"
 	s.Handoffs = append(s.Handoffs, Handoff{From: "claude", Reason: "r", Tail: "line one\nline two"})
-	if b := Brief(s, DefaultBrief); !strings.Contains(b, "line two") {
+	if b := Brief(s, nil, DefaultBrief); !strings.Contains(b, "line two") {
 		t.Errorf("want the output tail in the brief\n%s", b)
 	}
 }
@@ -156,7 +156,7 @@ func TestBriefKeepsNewestWhenCapped(t *testing.T) {
 	for _, d := range []string{"old", "mid", "new"} {
 		s.Decisions = append(s.Decisions, Decision{Text: d})
 	}
-	b := Brief(s, BriefOptions{MaxDecisions: 2})
+	b := Brief(s, nil, BriefOptions{MaxDecisions: 2})
 	if strings.Contains(b, "- old") || !strings.Contains(b, "- new") || !strings.Contains(b, "1 older entries left out") {
 		t.Errorf("unexpected capping\n%s", b)
 	}
@@ -168,15 +168,15 @@ func TestBriefQuotaLineForIncomingAgent(t *testing.T) {
 	s.Handoffs = append(s.Handoffs, Handoff{From: "claude", To: "codex", Reason: "r"})
 	s.SetUsage(usage.Snapshot{Agent: "codex", Available: true, Windows: []usage.Window{{Name: "session", UsedPercent: 34}, {Name: "weekly", UsedPercent: 61.4}}})
 	s.SetUsage(usage.Snapshot{Agent: "claude", Available: true, Windows: []usage.Window{{Name: "weekly", UsedPercent: 91}}})
-	if b := Brief(s, DefaultBrief); strings.Contains(b, "Your quota") {
+	if b := Brief(s, nil, DefaultBrief); strings.Contains(b, "Your quota") {
 		t.Errorf("no active agent: want no quota line\n%s", b)
 	}
 	s.Active = "codex"
-	if b := Brief(s, DefaultBrief); !strings.Contains(b, "Your quota: session 34% used, weekly 61% used.") {
+	if b := Brief(s, nil, DefaultBrief); !strings.Contains(b, "Your quota: session 34% used, weekly 61% used.") {
 		t.Errorf("want codex's quota line\n%s", b)
 	}
 	s.Active = "gemini"
-	if b := Brief(s, DefaultBrief); strings.Contains(b, "Your quota") {
+	if b := Brief(s, nil, DefaultBrief); strings.Contains(b, "Your quota") {
 		t.Errorf("no reading for gemini: want no quota line\n%s", b)
 	}
 }

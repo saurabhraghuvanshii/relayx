@@ -14,6 +14,19 @@ import (
 	"github.com/saurabhraghuvanshii/relayx/internal/usage"
 )
 
+// TestMain points the global memory at an empty folder, so no test reads or
+// writes the person's real one.
+func TestMain(m *testing.M) {
+	home, err := os.MkdirTemp("", "relayx-home")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("RELAYX_HOME", home)
+	code := m.Run()
+	os.RemoveAll(home)
+	os.Exit(code)
+}
+
 func TestFlagsWorkBeforeAndAfterTheTask(t *testing.T) {
 	for _, args := range [][]string{
 		{"--dry-run", "--from", "codex", "fix", "the", "bug"},
@@ -113,6 +126,7 @@ func TestUsageScreen(t *testing.T) {
 func TestMemorySurvivesReset(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("RELAYX_ROOT", root)
+	t.Setenv("RELAYX_HOME", t.TempDir())
 	os.MkdirAll(filepath.Join(root, ".relayx"), 0o755)
 	if err := config.Save(filepath.Join(root, ".relayx", "config.json"), config.Default()); err != nil {
 		t.Fatal(err)
@@ -145,5 +159,56 @@ func TestMemorySurvivesReset(t *testing.T) {
 	}
 	if code := run([]string{"memory", "forget", "9"}, &out, &out); code == 0 {
 		t.Error("forgetting a missing fact should fail")
+	}
+}
+
+func TestAboutAndGlobalMemory(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	t.Setenv("RELAYX_ROOT", root)
+	t.Setenv("RELAYX_HOME", home)
+	os.MkdirAll(filepath.Join(root, ".relayx"), 0o755)
+	if err := config.Save(filepath.Join(root, ".relayx", "config.json"), config.Default()); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	do := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		if code := run(args, &out, &out); code != 0 {
+			t.Fatalf("%v: exit %d\n%s", args, code, out.String())
+		}
+		return out.String()
+	}
+	do("memory", "about", "a shop backend in Go")
+	do("memory", "add", "--global", "prefers", "pnpm")
+	do("memory", "add", "--global", "tests with Vitest")
+	do("memory", "forget", "--global", "1")
+	if _, err := os.Stat(filepath.Join(home, "memory.json")); err != nil {
+		t.Fatalf("the global memory belongs in RELAYX_HOME: %v", err)
+	}
+	got := do("memory")
+	for _, want := range []string{"a shop backend in Go", "1. tests with Vitest", "Your preferences"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("memory is missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "pnpm") {
+		t.Errorf("forgotten preference still listed:\n%s", got)
+	}
+	if got := do("memory", "about"); strings.TrimSpace(got) != "a shop backend in Go" {
+		t.Errorf("about = %q", got)
+	}
+	if got := do("brief"); !strings.Contains(got, "## This project") || !strings.Contains(got, "tests with Vitest") {
+		t.Errorf("brief:\n%s", got)
+	}
+
+	// A global preference needs no project.
+	t.Setenv("RELAYX_ROOT", "")
+	wd, _ := os.Getwd()
+	os.Chdir(t.TempDir())
+	defer os.Chdir(wd)
+	do("memory", "add", "--global", "prefers tabs")
+	if code := run([]string{"memory", "list", "--global"}, &out, &out); code == 0 {
+		t.Error("--global with list should be refused")
 	}
 }

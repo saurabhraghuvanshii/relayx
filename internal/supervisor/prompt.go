@@ -13,15 +13,17 @@ const protocol = `You are running under relayx, which passes this task to anothe
 - relayx_set_plan once you have a plan, relayx_update_step as steps finish.
 - relayx_checkpoint after each meaningful step: what is done and what is next.
 - relayx_decide for choices, relayx_touch for files that matter, relayx_fail for dead ends.
+- relayx_note scope project for lasting facts about this project; scope user when the person shows a lasting preference (language, package, tool, style).
 Keep every entry to one or two sentences. If the relayx tools are not available, carry on without them.`
 
-// kickoffPrompt is what the first agent on a new task receives.
-func kickoffPrompt(task string) string {
-	return strings.TrimSpace(task) + "\n\n---\n" + protocol + "\n"
+// kickoffPrompt is what the first agent on a new task receives: the task, the
+// protocol and what relayx already knows about the project and the person.
+func kickoffPrompt(task, context string) string {
+	return strings.TrimSpace(task) + "\n\n---\n" + protocol + "\n" + context
 }
 
 // continuePrompt is what an agent receives when it takes over mid-task.
-func continuePrompt(s *state.State) string {
+func continuePrompt(s *state.State, prefs []state.Note) string {
 	var b strings.Builder
 	if n := len(s.Handoffs); n > 0 {
 		last := s.Handoffs[n-1]
@@ -33,6 +35,6 @@ func continuePrompt(s *state.State) string {
 		"Trust it, open only the files it names plus whatever the next step needs, and continue from where things stand.\n\n")
 	b.WriteString(protocol)
 	b.WriteString("\n\n---\n")
-	b.WriteString(state.Brief(s, state.DefaultBrief))
+	b.WriteString(state.Brief(s, prefs, state.DefaultBrief))
 	return b.String()
 }

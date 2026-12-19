@@ -223,7 +223,7 @@ Next: write main_test.go for /health
               <tr><th scope="row"><code>relayx_decide</code></th><td>Records a decision so the next agent does not reopen it.</td></tr>
               <tr><th scope="row"><code>relayx_touch</code></th><td>Notes a file that matters and why, so nobody has to search for it.</td></tr>
               <tr><th scope="row"><code>relayx_fail</code></th><td>Records an approach that did not work.</td></tr>
-              <tr><th scope="row"><code>relayx_note</code></th><td>Saves a project fact that would otherwise be rediscovered. With <code>keep</code>, it stays for future tasks too.</td></tr>
+              <tr><th scope="row"><code>relayx_note</code></th><td>Saves a fact. Scope <code>project</code> keeps it for this project's future tasks, <code>user</code> keeps your preference for every project, <code>about</code> says what the project is.</td></tr>
               <tr><th scope="row"><code>relayx_set_goal</code></th><td>Sets the goal when the task changes.</td></tr>
               <tr><th scope="row"><code>relayx_handoff</code></th><td>Asks to be replaced by the next agent.</td></tr>
               <tr><th scope="row"><code>relayx_map</code></th><td>Gets the repository layout in a few lines instead of listing the tree.</td></tr>
@@ -274,7 +274,7 @@ Next: write main_test.go for /health
             <div class="cmd"><pre tabindex="0"><code>relayx run -i "add a /health endpoint with a test"</code></pre><button type="button" class="copy">Copy</button></div>
           </li>
         </ol>
-        <p class="fine">With <code>-i</code> you reply after each turn. If the agent runs out of quota mid-conversation, the next one gets your messages in its brief and carries on. <code>/switch</code> hands over yourself, <code>/done</code> ends. Facts that outlive a task go in with <code>relayx memory add</code>.</p>
+        <p class="fine">With <code>-i</code> you reply after each turn. If the agent runs out of quota mid-conversation, the next one gets your messages in its brief and carries on. <code>/switch</code> hands over yourself, <code>/done</code> ends. Facts about the project go in with <code>relayx memory add</code>; your own preferences, which every project gets, with <code>relayx memory add --global</code>.</p>
         <p class="fine">Needs at least one agent's command-line tool installed. <code>relayx agents</code> shows which ones it can find, and <code>relayx --usage</code> shows how much of each one's quota is used, with reset times.</p>
       </div>
     </div>

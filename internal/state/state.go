@@ -108,6 +108,9 @@ type State struct {
 	Files      []FileNote  `json:"files,omitempty"`
 	Attempts   []Attempt   `json:"attempts,omitempty"`
 	Notes      []Note      `json:"notes,omitempty"`
+	// About is a short summary of what the project is. Like Memory, it
+	// outlives the task.
+	About string `json:"about,omitempty"`
 	// Memory is facts about the project that outlive the task: a new task
 	// and `relayx reset` keep them.
 	Memory []Note `json:"memory,omitempty"`
@@ -120,20 +123,42 @@ type State struct {
 	UpdatedAt time.Time                 `json:"updated_at"`
 }
 
-// MaxMemory is how many facts the project memory holds; the oldest go first.
+// MaxMemory is how many facts a memory holds; the oldest go first.
 const MaxMemory = 100
+
+// MaxAbout caps the project summary, which goes into every prompt.
+const MaxAbout = 600
 
 // Remember adds a fact to the project memory unless it is already there.
 func (s *State) Remember(n Note) {
-	for _, m := range s.Memory {
-		if strings.EqualFold(strings.TrimSpace(m.Text), strings.TrimSpace(n.Text)) {
-			return
+	s.Memory = remember(s.Memory, n)
+}
+
+// SetAbout replaces the project summary.
+func (s *State) SetAbout(text string) {
+	s.About = clipText(strings.TrimSpace(text), MaxAbout)
+}
+
+// Lasting returns a fresh state that keeps only what outlives a task: the
+// project summary, the project memory and the usage readings.
+func (s *State) Lasting() *State {
+	n := New()
+	n.About, n.Memory, n.Usage = s.About, s.Memory, s.Usage
+	return n
+}
+
+func remember(list []Note, n Note) []Note {
+	n.Text = strings.TrimSpace(n.Text)
+	for _, m := range list {
+		if strings.EqualFold(strings.TrimSpace(m.Text), n.Text) {
+			return list
 		}
 	}
-	s.Memory = append(s.Memory, n)
-	if len(s.Memory) > MaxMemory {
-		s.Memory = s.Memory[len(s.Memory)-MaxMemory:]
+	list = append(list, n)
+	if len(list) > MaxMemory {
+		list = list[len(list)-MaxMemory:]
 	}
+	return list
 }
 
 // maxMessages is how many of the person's messages the state keeps.
@@ -238,7 +263,7 @@ func (st *Store) Load() (*State, error) {
 // Update loads the state, applies fn and writes the result, all under a lock.
 // If fn returns an error nothing is written.
 func (st *Store) Update(fn func(*State) error) (*State, error) {
-	unlock, err := st.lock()
+	unlock, err := lock(st.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -252,20 +277,28 @@ func (st *Store) Update(fn func(*State) error) (*State, error) {
 		return nil, err
 	}
 	s.UpdatedAt = st.Now().UTC()
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	// Write to a temporary file and rename it, so a reader never sees half a file.
-	tmp := fmt.Sprintf("%s.%d.tmp", st.Path, os.Getpid())
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(tmp, st.Path); err != nil {
-		os.Remove(tmp)
+	if err := writeJSON(st.Path, s); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// writeJSON writes v to a temporary file and renames it over path, so a reader
+// never sees half a file.
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 const (
@@ -276,8 +309,8 @@ const (
 // lock takes an exclusive lock by creating a lock file. A lock file left by a
 // process that died is taken over once it is older than lockStale. Plain file
 // creation is used instead of flock so the same code runs on Windows.
-func (st *Store) lock() (func(), error) {
-	path := st.Path + ".lock"
+func lock(file string) (func(), error) {
+	path := file + ".lock"
 	deadline := time.Now().Add(lockWait)
 	for {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)

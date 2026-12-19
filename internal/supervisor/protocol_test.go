@@ -263,7 +263,7 @@ func TestInteractiveRunPassesMessagesToTheAgent(t *testing.T) {
 	if len(st.Messages) != 1 || st.Messages[0].Text != "please add tests" {
 		t.Errorf("messages = %+v", st.Messages)
 	}
-	if b := state.Brief(st, state.DefaultBrief); !strings.Contains(b, "- please add tests") {
+	if b := state.Brief(st, nil, state.DefaultBrief); !strings.Contains(b, "- please add tests") {
 		t.Errorf("the brief should carry the person's message:\n%s", b)
 	}
 }

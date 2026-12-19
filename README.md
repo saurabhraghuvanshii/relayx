@@ -103,10 +103,12 @@ relayx run "your task"
 | `relayx usage` (or `relayx --usage`) | Shows each agent's quota as bars, with reset times. Costs no quota |
 | `relayx usage --watch [--every 60]` | Keeps the usage screen open and refreshes it |
 | `relayx usage --json` | The same readings as JSON, for scripts and editors |
-| `relayx memory` | Lists the facts relayx keeps across tasks |
-| `relayx memory add "fact"` | Adds a fact every future agent sees in its brief |
-| `relayx memory forget <n>` | Drops fact number `n` |
-| `relayx reset --yes` | Forgets the current task. Project memory and usage readings stay |
+| `relayx memory` | Shows the project summary, the project facts and your preferences |
+| `relayx memory about "text"` | Says what this project is. Every agent on it reads this first |
+| `relayx memory add "fact"` | Adds a fact about this project |
+| `relayx memory add --global "preference"` | Adds a preference of yours that holds in every project |
+| `relayx memory forget [--global] <n>` | Drops fact or preference number `n` |
+| `relayx reset --yes` | Forgets the current task. The project summary, project memory and usage readings stay |
 | `relayx mcp` | Runs the MCP server. Agents start this themselves |
 
 `relayx run` exits with 0 when the task is finished, 2 when every agent in the
@@ -149,12 +151,26 @@ on. `/switch` hands over yourself (after a checkpoint), `/done` or Ctrl+D ends
 the run. This needs agents with a `protocol` (Claude Code and Codex have one by
 default); an agent without one works on the task without your messages.
 
-### Remembering across tasks
+### Remembering across tasks and projects
 
-Facts that outlive one task, such as "the tests need Docker running", go into
-the project memory. Add them with `relayx memory add`, or an agent saves one with
-`relayx_note` and `keep: true`. Every brief lists them, and neither a new task
-nor `relayx reset` clears them.
+relayx keeps two memories, and the first agent on every new task gets both:
+
+- **Project memory** belongs to one project and lives in its
+  `.relayx/state.json`. It holds a short summary of what the project is and
+  facts such as "the tests need Docker running". An agent working on one
+  project never sees another project's memory. Set the summary with
+  `relayx memory about`, add facts with `relayx memory add`. Agents use
+  `relayx_note` with scope `about` or `project`.
+- **Your preferences** hold in every project: the languages, packages, tools
+  and style you choose, such as "prefers pnpm over npm". Agents save one with
+  `relayx_note` scope `user` when you state or show a lasting preference, and
+  you add one with `relayx memory add --global`. They live on your machine in
+  `~/.config/relayx/memory.json` (`~/Library/Application Support/relayx` on
+  macOS, `%AppData%\relayx` on Windows; set `RELAYX_HOME` to use another
+  folder). Nothing is sent anywhere.
+
+Neither a new task nor `relayx reset` clears them. `relayx memory` shows both,
+and `relayx memory forget` drops an entry an agent got wrong.
 
 ### Using it by hand
 
@@ -175,7 +191,7 @@ the new one: "call relayx_brief and continue".
 | `relayx_decide` | Record a decision so the next agent does not reopen it |
 | `relayx_touch` | Note a file that matters and why |
 | `relayx_fail` | Record an approach that did not work |
-| `relayx_note` | Save a project fact the next agent would have to rediscover; `keep: true` keeps it for future tasks |
+| `relayx_note` | Save a fact. `scope`: `task` (default), `project` (kept for future tasks), `user` (your preference, every project) or `about` (what this project is) |
 | `relayx_handoff` | Ask to be replaced by the next agent |
 | `relayx_map` | Get the repository layout in a few lines instead of listing the tree |
 
@@ -270,8 +286,9 @@ them before your first run and tighten or loosen them to suit you.
 - **Stop Cursor softly.** Agents without a `protocol` are interrupted, and the
   next agent continues from their last checkpoint, which the relayx tools ask
   them to write as they go.
-- **Sync memory with an outside service.** The project memory lives in
-  `.relayx/state.json`.
+- **Sync memory between machines.** Both memories are local files. To share
+  your preferences, keep `memory.json` in something you already sync and point
+  `RELAYX_HOME` at it.
 - **Guarantee the patterns.** Limit detection reads the agent's own error text.
   If an agent changes its wording, add a pattern to the config.
 - **Cursor.** A `cursor` agent is defined but is the least tested of the four.

@@ -216,6 +216,39 @@ func TestMapDescribesTheProject(t *testing.T) {
 	}
 }
 
+func TestNoteScopes(t *testing.T) {
+	srv := newServer(t)
+	srv.Agent = "claude"
+	srv.User = state.NewUserStore(filepath.Join(t.TempDir(), "relayx", "memory.json"))
+	talk(t, srv,
+		call(1, "relayx_note", `{"text":"prefers pnpm","scope":"user"}`),
+		call(2, "relayx_note", `{"text":"a todo app in Next.js","scope":"about"}`),
+		call(3, "relayx_note", `{"text":"dev server is pnpm dev","scope":"project"}`),
+		call(4, "relayx_note", `{"text":"only now","scope":"task"}`),
+	)
+	st, _ := srv.Store.Load()
+	if st.About != "a todo app in Next.js" || len(st.Memory) != 1 || len(st.Notes) != 1 {
+		t.Fatalf("state = %+v", st)
+	}
+	m, err := srv.User.Load()
+	if err != nil || len(m.Prefs) != 1 || m.Prefs[0].Text != "prefers pnpm" || m.Prefs[0].By != "claude" {
+		t.Fatalf("user memory = %+v, %v", m, err)
+	}
+	brief, _ := text(t, talk(t, srv, call(5, "relayx_brief", `{}`))[0])
+	for _, want := range []string{"## This project", "a todo app", "prefers pnpm", "pnpm dev"} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("brief is missing %q:\n%s", want, brief)
+		}
+	}
+	if _, isErr := text(t, talk(t, srv, call(6, "relayx_note", `{"text":"x","scope":"forever"}`))[0]); !isErr {
+		t.Error("an unknown scope should be an error")
+	}
+	srv.User = nil
+	if _, isErr := text(t, talk(t, srv, call(7, "relayx_note", `{"text":"x","scope":"user"}`))[0]); !isErr {
+		t.Error("scope user without a global memory should be an error")
+	}
+}
+
 func TestNoteWithKeepGoesToProjectMemory(t *testing.T) {
 	srv := newServer(t)
 	srv.Agent = "codex"

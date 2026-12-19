@@ -42,7 +42,7 @@ var tools = []tool{
 			if err != nil {
 				return "", err
 			}
-			return state.Brief(st, state.DefaultBrief), nil
+			return state.Brief(st, s.User.Prefs(), state.DefaultBrief), nil
 		},
 	},
 	{
@@ -211,15 +211,19 @@ var tools = []tool{
 	},
 	{
 		name:        "relayx_note",
-		description: "Save a fact about the project the next agent would otherwise have to rediscover (a command, a convention, a gotcha).",
+		description: "Save a fact the next agent would otherwise have to rediscover.",
 		schema: object([]string{"text"}, map[string]any{
 			"text": str("The fact, in one or two sentences."),
-			"keep": map[string]any{"type": "boolean", "description": "True if it holds for future tasks too."},
+			"scope": map[string]any{"type": "string", "enum": []string{"task", "project", "user", "about"},
+				"description": "task (default): this task only. project: a lasting fact about this project (command, convention, gotcha). " +
+					"user: the person's lasting preference for every project (language, package, tool, style), seen in what they ask for or choose. " +
+					"about: replaces the short summary of what this project is."},
 		}),
 		run: func(s *Server, args json.RawMessage) (string, error) {
 			var a struct {
-				Text string
-				Keep bool
+				Text  string
+				Scope string
+				Keep  bool // the older form of scope "project"
 			}
 			if err := decode(args, &a); err != nil {
 				return "", err
@@ -227,15 +231,25 @@ var tools = []tool{
 			if err := need("text", a.Text); err != nil {
 				return "", err
 			}
-			return s.update(func(st *state.State) error {
-				n := state.Note{Text: strings.TrimSpace(a.Text), By: s.agent(), At: s.Store.Now().UTC()}
-				if a.Keep {
-					st.Remember(n)
-				} else {
-					st.Notes = append(st.Notes, n)
+			scope := a.Scope
+			if scope == "" && a.Keep {
+				scope = "project"
+			}
+			n := state.Note{Text: strings.TrimSpace(a.Text), By: s.agent(), At: s.Store.Now().UTC()}
+			switch scope {
+			case "", "task":
+				return s.update(func(st *state.State) error { st.Notes = append(st.Notes, n); return nil })
+			case "project":
+				return s.update(func(st *state.State) error { st.Remember(n); return nil })
+			case "about":
+				return s.update(func(st *state.State) error { st.SetAbout(n.Text); return nil })
+			case "user":
+				if _, err := s.User.Update(func(m *state.UserMemory) error { m.Remember(n); return nil }); err != nil {
+					return "", err
 				}
-				return nil
-			})
+				return "ok", nil
+			}
+			return "", fmt.Errorf("scope must be task, project, user or about, not %q", scope)
 		},
 	},
 	{
