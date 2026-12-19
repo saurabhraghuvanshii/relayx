@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/state"
 )
 
 type reply struct {

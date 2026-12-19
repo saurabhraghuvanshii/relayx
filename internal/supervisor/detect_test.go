@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"baton/internal/config"
+	"github.com/saurabhraghuvanshii/baton/internal/config"
 )
 
 func TestLimitHitWithDefaultPatterns(t *testing.T) {

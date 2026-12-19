@@ -40,14 +40,20 @@ baton | codex finished the task
 Requires Go 1.22 or newer.
 
 ```bash
-git clone https://github.com/your-username/baton
+git clone https://github.com/saurabhraghuvanshii/baton
 ```
 
 ```bash
 cd baton && make install
 ```
 
-`make install` puts `baton` in `$(go env GOPATH)/bin`. Make sure that folder is
+Or without cloning:
+
+```bash
+go install github.com/saurabhraghuvanshii/baton/cmd/baton@latest
+```
+
+Either way `baton` lands in `$(go env GOPATH)/bin`. Make sure that folder is
 on your `PATH`.
 
 ## Use
@@ -168,3 +174,7 @@ make test
 See `AGENTS.md` for the layout and the rules agents follow in this repository.
 The website in `website/` is plain HTML, CSS and JavaScript; `make site` serves
 it locally and `.github/workflows/pages.yml` deploys it to GitHub Pages.
+
+## License
+
+MIT. See `LICENSE`.

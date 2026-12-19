@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"baton/internal/config"
-	"baton/internal/project"
-	"baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/config"
+	"github.com/saurabhraghuvanshii/baton/internal/project"
+	"github.com/saurabhraghuvanshii/baton/internal/state"
 )
 
 // The test binary doubles as a fake coding agent: when BATON_TEST_AGENT is

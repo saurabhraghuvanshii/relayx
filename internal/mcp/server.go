@@ -14,7 +14,7 @@ import (
 	"io"
 	"sync"
 
-	"baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/state"
 )
 
 // Protocol revisions this server can speak, newest first.

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/state"
 )
 
 // protocol is appended to every prompt. It is the whole contract between an

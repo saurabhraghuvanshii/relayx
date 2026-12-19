@@ -15,11 +15,11 @@ import (
 	"sort"
 	"strings"
 
-	"baton/internal/config"
-	"baton/internal/mcp"
-	"baton/internal/project"
-	"baton/internal/state"
-	"baton/internal/supervisor"
+	"github.com/saurabhraghuvanshii/baton/internal/config"
+	"github.com/saurabhraghuvanshii/baton/internal/mcp"
+	"github.com/saurabhraghuvanshii/baton/internal/project"
+	"github.com/saurabhraghuvanshii/baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/supervisor"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".

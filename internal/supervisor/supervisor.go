@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"baton/internal/config"
-	"baton/internal/project"
-	"baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/config"
+	"github.com/saurabhraghuvanshii/baton/internal/project"
+	"github.com/saurabhraghuvanshii/baton/internal/state"
 )
 
 // Options are the choices a person makes for one `baton run`.

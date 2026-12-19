@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"baton/internal/state"
+	"github.com/saurabhraghuvanshii/baton/internal/state"
 )
 
 // tool is one MCP tool: its public description and what it does.
