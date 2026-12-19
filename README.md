@@ -41,24 +41,29 @@ relayx | codex finished the task
 
 ## Install
 
-Requires Go 1.22 or newer.
+Download a ready-made binary for Linux or macOS (Intel or ARM):
 
 ```bash
-git clone https://github.com/saurabhraghuvanshii/relayx
+curl -fsSL "https://github.com/saurabhraghuvanshii/relayx/releases/latest/download/relayx_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar -xz relayx
 ```
 
 ```bash
-cd relayx && make install
+sudo mv relayx /usr/local/bin/
 ```
 
-Or without cloning:
+On Windows, download `relayx_windows_amd64.zip` from the
+[releases page](https://github.com/saurabhraghuvanshii/relayx/releases) and put
+`relayx.exe` in a folder on your `PATH`. `checksums.txt` there lists the
+SHA-256 of every file.
+
+Or build from source with Go 1.22 or newer:
 
 ```bash
 go install github.com/saurabhraghuvanshii/relayx/cmd/relayx@latest
 ```
 
-Either way `relayx` lands in `$(go env GOPATH)/bin`. Make sure that folder is
-on your `PATH`.
+Or clone it and run `make install`. Either way `relayx` lands in
+`$(go env GOPATH)/bin`. Make sure that folder is on your `PATH`.
 
 ## Use
 

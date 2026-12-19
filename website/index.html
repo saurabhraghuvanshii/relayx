@@ -254,7 +254,8 @@ Next: write main_test.go for /health
         <ol class="steps">
           <li>
             <h3>Install</h3>
-            <div class="cmd"><pre tabindex="0"><code>git clone https://github.com/saurabhraghuvanshii/relayx &amp;&amp; cd relayx &amp;&amp; make install</code></pre><button type="button" class="copy">Copy</button></div>
+            <div class="cmd"><pre tabindex="0"><code>curl -fsSL "https://github.com/saurabhraghuvanshii/relayx/releases/latest/download/relayx_$(uname -s | tr A-Z a-z)_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar -xz relayx &amp;&amp; sudo mv relayx /usr/local/bin/</code></pre><button type="button" class="copy">Copy</button></div>
+            <p class="fine">Windows: get the zip from the <a href="https://github.com/saurabhraghuvanshii/relayx/releases">releases page</a>. With Go: <code>go install github.com/saurabhraghuvanshii/relayx/cmd/relayx@latest</code></p>
           </li>
           <li>
             <h3>Set up your project</h3>
@@ -274,7 +275,7 @@ Next: write main_test.go for /health
           </li>
         </ol>
         <p class="fine">With <code>-i</code> you reply after each turn. If the agent runs out of quota mid-conversation, the next one gets your messages in its brief and carries on. <code>/switch</code> hands over yourself, <code>/done</code> ends. Facts that outlive a task go in with <code>relayx memory add</code>.</p>
-        <p class="fine">Needs Go 1.22 or newer and at least one agent's command-line tool installed. <code>relayx agents</code> shows which ones it can find, and <code>relayx --usage</code> shows how much of each one's quota is used, with reset times.</p>
+        <p class="fine">Needs at least one agent's command-line tool installed. <code>relayx agents</code> shows which ones it can find, and <code>relayx --usage</code> shows how much of each one's quota is used, with reset times.</p>
       </div>
     </div>
   </section>
